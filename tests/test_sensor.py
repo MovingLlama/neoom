@@ -382,3 +382,31 @@ async def test_select_shows_value_outside_option_list(hass: HomeAssistant, aiocl
     await hass.async_block_till_done()
     options = hass.states.get(entity_id).attributes["options"]
     assert options == ["automatic", "one_phase", "three_phase", "two_phase"]
+
+
+async def test_grid_feed_in_prioritization_notice(hass: HomeAssistant, aioclient_mock) -> None:
+    """Der Hinweis zur Einspeise-Priorisierung ist ein Text-Sensor; leer wird "none" angezeigt."""
+    long_notice = "Einspeisung wird priorisiert. " * 20
+    aioclient_mock.get(f"{CLOUD_API_URL}/sites/{SITE_ID}", json={"electricity_price": 25.5})
+    aioclient_mock.get(
+        f"{CLOUD_API_URL}/sites/{SITE_ID}/energy-flow/latest",
+        json={"gateways_online_state": "ONLINE", "grid_feed_in_prioritization_notice": long_notice},
+    )
+    mock_apis(aioclient_mock, make_beaam_config())
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID, title="Haus", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    notice = hass.states.get(_entity_id(hass, f"{SITE_ID}_grid_feed_in_prioritization_notice"))
+    assert len(notice.state) == 255
+    assert notice.state == long_notice.strip()[:255]
+    assert notice.attributes["text"] == long_notice
+    assert "unit_of_measurement" not in notice.attributes
+
+    coordinator = entry.runtime_data.cloud
+    coordinator.async_set_updated_data(
+        {**coordinator.data, "flow": {**coordinator.data["flow"], "grid_feed_in_prioritization_notice": ""}}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(notice.entity_id).state == "none"

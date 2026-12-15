@@ -97,6 +97,8 @@ class CloudSensorSpec:
     total_key: str | None = None
     # Nur anlegen, wenn die Cloud das Feld für diese Site liefert
     optional: bool = False
+    # Freitext: leerer Text wird als "none" angezeigt, der vollständige Text steht im Attribut "text"
+    text: bool = False
 
 
 CLOUD_SENSORS: tuple[CloudSensorSpec, ...] = (
@@ -138,6 +140,11 @@ CLOUD_SENSORS: tuple[CloudSensorSpec, ...] = (
         "total_storage_capacity", "Total Storage Capacity", "flow",
         unit=UnitOfEnergy.WATT_HOUR, device_class=SensorDeviceClass.ENERGY_STORAGE,
         state_class=SensorStateClass.MEASUREMENT, icon="mdi:battery", diagnostic=True, optional=True,
+    ),
+    # Hinweis zur Einspeise-Priorisierung, wie ihn die neoom App anzeigt (meist leer)
+    CloudSensorSpec(
+        "grid_feed_in_prioritization_notice", "Grid Feed-in Prioritization Notice", "flow",
+        icon="mdi:transmission-tower-export", optional=True, text=True,
     ),
     # Wie viele Geräte je Gruppe die Cloud gerade erreicht; die Gesamtzahl steht im Attribut "total"
     *(
@@ -356,6 +363,7 @@ class NeoomCloudSensor(CoordinatorEntity, SensorEntity):
         self._key = spec.key
         self._data_path = spec.data_path
         self._total_key = spec.total_key
+        self._is_text = spec.text
         self._attr_native_unit_of_measurement = spec.unit
         self._attr_icon = spec.icon
         self._attr_device_class = spec.device_class
@@ -381,6 +389,8 @@ class NeoomCloudSensor(CoordinatorEntity, SensorEntity):
         if isinstance(value, dict):
             # Zeitreihen-Werte liefert die Cloud als {"time": ..., "value": ...}
             value = value.get("value")
+        if self._is_text and isinstance(value, str):
+            return (value.strip() or EMPTY_LIST_STATE)[:MAX_STATE_LENGTH]
         return value
 
     @property
@@ -392,6 +402,8 @@ class NeoomCloudSensor(CoordinatorEntity, SensorEntity):
         }
         if self._total_key:
             attributes["total"] = self._section().get(self._total_key)
+        if self._is_text:
+            attributes["text"] = self._section().get(self._key)
         return attributes
 
     @property
