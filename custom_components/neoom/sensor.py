@@ -99,6 +99,8 @@ class CloudSensorSpec:
     optional: bool = False
     # Freitext: leerer Text wird als "none" angezeigt, der vollständige Text steht im Attribut "text"
     text: bool = False
+    # Faktor für Zahlenwerte (z. B. 100 für Anteile 0…1, die in Prozent angezeigt werden)
+    scale: float | None = None
 
 
 CLOUD_SENSORS: tuple[CloudSensorSpec, ...] = (
@@ -165,6 +167,66 @@ CLOUD_SENSORS: tuple[CloudSensorSpec, ...] = (
 )
 
 
+# Cloud-Felder, die nie als Sensor angelegt werden: Kennungen sowie Name, Adresse und Lage der Site
+# (personenbezogen, ändern sich nicht).
+CLOUD_IGNORED_FIELDS = frozenset({
+    "id", "organisation_id", "name", "description", "address", "zip", "city", "state", "country",
+    "lat", "lng", "image_url",
+})
+
+
+def _generic_cloud_spec(key: str, data_path: str) -> CloudSensorSpec:
+    """Beschreibt einen standardmäßig deaktivierten Sensor für ein sonst nicht abgebildetes Cloud-Feld.
+
+    Einheit und Klasse werden aus bekannten Namensmustern der Cloud abgeleitet, sonst wird der
+    Wert unverändert angezeigt.
+    """
+    name = key.replace("_", " ").title()
+    if key.startswith("power_"):
+        return CloudSensorSpec(
+            key, name, data_path, unit=UnitOfPower.WATT, device_class=SensorDeviceClass.POWER,
+            state_class=SensorStateClass.MEASUREMENT, enabled_default=False,
+        )
+    if key == "state_of_charge":
+        return CloudSensorSpec(
+            key, name, data_path, unit=PERCENTAGE, device_class=SensorDeviceClass.BATTERY,
+            state_class=SensorStateClass.MEASUREMENT, enabled_default=False,
+        )
+    if key == "self_sufficiency":
+        return CloudSensorSpec(
+            key, name, data_path, unit=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
+            enabled_default=False,
+        )
+    if key.startswith("fraction_"):
+        # Anteile liefert die Cloud als 0…1
+        return CloudSensorSpec(
+            key, name, data_path, unit=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
+            enabled_default=False, scale=100,
+        )
+    return CloudSensorSpec(key, name, data_path, enabled_default=False)
+
+
+def generic_cloud_specs(cloud_data: dict[str, Any]) -> list[CloudSensorSpec]:
+    """Liefert Sensoren für alle Cloud-Felder, die CLOUD_SENSORS nicht abdeckt."""
+    covered = {(spec.data_path, spec.key) for spec in CLOUD_SENSORS}
+    # Gesamtzahlen erscheinen bereits als Attribut "total" der Online-Zähler
+    covered |= {(spec.data_path, spec.total_key) for spec in CLOUD_SENSORS if spec.total_key}
+    specs: list[CloudSensorSpec] = []
+    for data_path in ("site", "flow"):
+        section = cloud_data.get(data_path)
+        if not isinstance(section, dict):
+            continue
+        for key, value in section.items():
+            if (data_path, key) in covered or key in CLOUD_IGNORED_FIELDS:
+                continue
+            if isinstance(value, dict) and "value" not in value:
+                continue  # verschachtelte Objekte ohne einzelnen Wert
+            if isinstance(value, list):
+                continue
+            specs.append(_generic_cloud_spec(key, data_path))
+    return specs
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: NeoomConfigEntry,
@@ -194,6 +256,8 @@ async def async_setup_entry(
                 entity_registry.async_remove(stale_id)
             continue
         entities.append(NeoomCloudSensor(cloud_coordinator, spec))
+    # Alle übrigen Cloud-Felder als standardmäßig deaktivierte Sensoren
+    entities.extend(NeoomCloudSensor(cloud_coordinator, spec) for spec in generic_cloud_specs(cloud_data))
 
     async_add_entities(entities)
 
@@ -230,7 +294,15 @@ async def async_setup_entry(
                 for dp_id, dp_data in ef_datapoints.items():
                     if not dp_data or not isinstance(dp_data, dict):
                         continue
-                    if dp_data.get("dataType", "") not in ["NUMBER", "STRING"]:
+                    ef_dtype = dp_data.get("dataType", "")
+                    if ef_dtype == "BOOLEAN" or array_item_type(ef_dtype) == "BOOLEAN":
+                        continue  # Binärsensor (binary_sensor.py)
+                    if ef_dtype not in ["NUMBER", "STRING"]:
+                        # Sonstige Datentypen (z. B. Listen) unverändert und deaktiviert anzeigen
+                        raw = NeoomEnergyFlowRawSensor(coordinator=local_coordinator, dp_id=dp_id, dp_data=dp_data)
+                        if raw.unique_id not in known_sensor_ids:
+                            known_sensor_ids.add(raw.unique_id)
+                            new_entities.append(raw)
                         continue
                     sensor = NeoomEnergyFlowSensor(
                         coordinator=local_coordinator,
@@ -280,6 +352,20 @@ async def async_setup_entry(
                         known_sensor_ids.add(unique_id)
                         new_entities.append(
                             NeoomStringArraySensor(
+                                coordinator=local_coordinator,
+                                thing_id=thing_id,
+                                thing_data=thing_data,
+                                dp_id=dp_id,
+                                dp_data=dp_data,
+                            )
+                        )
+                elif dtype != "BOOLEAN" and item_type is None:
+                    # Datentyp, den die Integration nicht kennt: Wert unverändert, standardmäßig deaktiviert
+                    unique_id = f"{thing_id}_{dp_id}"
+                    if unique_id not in known_sensor_ids:
+                        known_sensor_ids.add(unique_id)
+                        new_entities.append(
+                            NeoomRawSensor(
                                 coordinator=local_coordinator,
                                 thing_id=thing_id,
                                 thing_data=thing_data,
@@ -364,6 +450,7 @@ class NeoomCloudSensor(CoordinatorEntity, SensorEntity):
         self._data_path = spec.data_path
         self._total_key = spec.total_key
         self._is_text = spec.text
+        self._scale = spec.scale
         self._attr_native_unit_of_measurement = spec.unit
         self._attr_icon = spec.icon
         self._attr_device_class = spec.device_class
@@ -391,6 +478,10 @@ class NeoomCloudSensor(CoordinatorEntity, SensorEntity):
             value = value.get("value")
         if self._is_text and isinstance(value, str):
             return (value.strip() or EMPTY_LIST_STATE)[:MAX_STATE_LENGTH]
+        if self._scale is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value * self._scale
+        if isinstance(value, str):
+            return value[:MAX_STATE_LENGTH]
         return value
 
     @property
@@ -843,3 +934,64 @@ class NeoomSettingSensor(CoordinatorEntity[NeoomLocalCoordinator], SensorEntity)
             model=self._thing_type,
             **self.coordinator.gateway_link,
         )
+
+
+def _format_raw_value(value: Any) -> Any:
+    """Bereitet einen Wert unbekannten Typs für die Anzeige auf (Listen als Text, gekürzt)."""
+    if isinstance(value, list):
+        value = ", ".join(str(item) for item in value) or EMPTY_LIST_STATE
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if isinstance(value, str):
+        return value[:MAX_STATE_LENGTH]
+    return value
+
+
+class NeoomRawSensor(NeoomLocalSensor):
+    """Datenpunkt mit einem Datentyp, den die Integration nicht weiter kennt; standardmäßig deaktiviert."""
+
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(
+        self,
+        coordinator: NeoomLocalCoordinator,
+        thing_id: str,
+        thing_data: dict[str, Any],
+        dp_id: str,
+        dp_data: dict[str, Any],
+    ) -> None:
+        """Initialisiert den Sensor ohne Einheit und Klassen."""
+        self._data_type = dp_data.get("dataType")
+        super().__init__(coordinator, thing_id, thing_data, dp_id, {**dp_data, "unitOfMeasure": "None"})
+        self._attr_device_class = None
+        self._attr_state_class = None
+        self._attr_native_unit_of_measurement = None
+
+    def _update_state(self) -> None:
+        """Zeigt den Wert unverändert (Listen durch Komma getrennt)."""
+        data_point = self._current_data_point()
+        self._attr_native_value = _format_raw_value(data_point.get("value")) if data_point else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Ergänzt die Attribute um den Datentyp und den Rohwert."""
+        data_point = self._current_data_point()
+        return {
+            **super().extra_state_attributes,
+            "data_type": self._data_type,
+            "raw_value": data_point.get("value") if data_point else None,
+        }
+
+
+class NeoomEnergyFlowRawSensor(NeoomRawSensor):
+    """Energiefluss-Wert mit einem sonst nicht abgebildeten Datentyp (z. B. Liste); deaktiviert."""
+
+    def __init__(self, coordinator: NeoomLocalCoordinator, dp_id: str, dp_data: dict[str, Any]) -> None:
+        """Initialisiert den Sensor am BEAAM Gateway."""
+        super().__init__(coordinator, ENERGY_FLOW_ID, {"type": "ENERGY_FLOW"}, dp_id, dp_data)
+        self._attr_unique_id = f"{coordinator.gateway_identifier[1]}_energy_flow_{dp_id}"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Ordnet den Sensor dem BEAAM Gateway der Site zu."""
+        return DeviceInfo(identifiers={self.coordinator.gateway_identifier})

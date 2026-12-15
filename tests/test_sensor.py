@@ -410,3 +410,43 @@ async def test_grid_feed_in_prioritization_notice(hass: HomeAssistant, aioclient
     )
     await hass.async_block_till_done()
     assert hass.states.get(notice.entity_id).state == "none"
+
+
+async def test_undefined_cloud_fields_disabled(hass: HomeAssistant, aioclient_mock) -> None:
+    """Sonst nicht abgebildete Cloud-Felder werden deaktiviert angelegt, Stammdaten der Site nicht."""
+    aioclient_mock.get(
+        f"{CLOUD_API_URL}/sites/{SITE_ID}",
+        json={"electricity_price": 25.5, "has_storage": True, "address": "Weg 1", "lat": "48.1"},
+    )
+    aioclient_mock.get(
+        f"{CLOUD_API_URL}/sites/{SITE_ID}/energy-flow/latest",
+        json={
+            "gateways_online_state": "ONLINE",
+            "power_grid": {"value": -250, "time": "2026-12-15T17:17:40.002Z"},
+            "fraction_pv_to_grid": {"value": 0.25, "time": "2026-12-15T17:17:40.002Z"},
+            "producers_total_count": 2,
+        },
+    )
+    mock_apis(aioclient_mock, make_beaam_config())
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID, title="Haus", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    for key in ("has_storage", "power_grid", "fraction_pv_to_grid"):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{SITE_ID}_{key}")
+        assert entity_id, key
+        assert registry.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    for key in ("address", "lat", "producers_total_count"):
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{SITE_ID}_{key}") is None
+
+    # Aktiviert zeigen sie den Wert mit Einheit (Anteil in Prozent)
+    from custom_components.neoom.sensor import NeoomCloudSensor, generic_cloud_specs
+
+    coordinator = entry.runtime_data.cloud
+    specs = {spec.key: spec for spec in generic_cloud_specs(coordinator.data)}
+    grid = NeoomCloudSensor(coordinator, specs["power_grid"])
+    assert grid.native_value == -250
+    assert grid.native_unit_of_measurement == "W"
+    assert NeoomCloudSensor(coordinator, specs["fraction_pv_to_grid"]).native_value == 25

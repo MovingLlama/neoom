@@ -28,6 +28,9 @@ from .helpers import (
     parse_bool,
 )
 
+# Pseudo-Thing-ID der standortweiten Energiefluss-Werte (wie in sensor.py und im Koordinator)
+ENERGY_FLOW_ID = "energyFlow"
+
 # Schlüssel, die die Verbindung eines Geräts beschreiben (Geräteklasse "Konnektivität"). Die
 # CONNECTION_*-Schlüssel stammen von den External Plant Controls (Verbindung zum Händler bzw. zur Anlage).
 CONNECTIVITY_KEYS = (
@@ -120,6 +123,18 @@ async def async_setup_entry(
                         )
                     )
 
+        # Ja/Nein-Werte des standortweiten Energieflusses (z. B. PRODUCERS_ONLINE), am Gateway
+        energy_flow = beaam_config.get("energyFlow")
+        ef_datapoints = energy_flow.get("dataPoints", {}) if isinstance(energy_flow, dict) else {}
+        if isinstance(ef_datapoints, dict):
+            for dp_id, dp_data in ef_datapoints.items():
+                if not isinstance(dp_data, dict) or dp_data.get("dataType") != "BOOLEAN":
+                    continue
+                sensor = NeoomEnergyFlowBinarySensor(local_coordinator, dp_id, dp_data)
+                if sensor.unique_id not in known_ids:
+                    known_ids.add(sensor.unique_id)
+                    new_entities.append(sensor)
+
         if new_entities:
             async_add_entities(new_entities)
 
@@ -206,3 +221,25 @@ class NeoomLocalBinarySensor(CoordinatorEntity[NeoomLocalCoordinator], BinarySen
             model=self._thing_type,
             **self.coordinator.gateway_link,
         )
+
+
+class NeoomEnergyFlowBinarySensor(NeoomLocalBinarySensor):
+    """Ja/Nein-Wert des standortweiten Energieflusses (z. B. PRODUCERS_ONLINE); standardmäßig deaktiviert.
+
+    Die Werte sind nicht weiter beschrieben; *_ONLINE gilt als Verbindungsstatus einer Gerätegruppe.
+    """
+
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, coordinator: NeoomLocalCoordinator, dp_id: str, dp_data: dict[str, Any]) -> None:
+        """Initialisiert den Binärsensor am BEAAM Gateway."""
+        super().__init__(coordinator, ENERGY_FLOW_ID, {"type": "ENERGY_FLOW"}, dp_id, dp_data)
+        self._attr_unique_id = f"{coordinator.gateway_identifier[1]}_energy_flow_{dp_id}"
+        if self._key.endswith("_ONLINE"):
+            self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Ordnet den Binärsensor dem BEAAM Gateway der Site zu."""
+        return DeviceInfo(identifiers={self.coordinator.gateway_identifier})
