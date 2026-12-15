@@ -37,6 +37,7 @@ from .coordinator import NeoomCloudCoordinator, NeoomConfigEntry, NeoomLocalCoor
 from .helpers import (
     array_item_type,
     classify_setting,
+    external_plant_controls,
     find_state,
     get_friendly_thing_name,
 )
@@ -233,7 +234,10 @@ async def async_setup_entry(
                         known_sensor_ids.add(sensor.unique_id)
                         new_entities.append(sensor)
 
-        for thing_id, thing_data in things.items():
+        # External Plant Controls (Direkt-/Flexibilitätsvermarktung) sind wie Things aufgebaut und
+        # erscheinen als eigenes Gerät; sie werden nur gelesen.
+        sources = {**things, **external_plant_controls(beaam_config)}
+        for thing_id, thing_data in sources.items():
             if not thing_data or not isinstance(thing_data, dict):
                 continue
 

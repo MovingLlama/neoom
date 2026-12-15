@@ -1,5 +1,10 @@
 # Changelog
 
+## Unveröffentlicht
+
+### Neu
+- **External Plant Controls (Direkt- und Flexibilitätsvermarktung), nur lesend.** Meldet das BEAAM Gateway in seiner Gerätestruktur External Plant Controls (`DIRECT_MARKETING`, `FLEXIBILITY_MARKETING`), erscheint jede als eigenes Gerät („neoom Direct Marketing“ bzw. „neoom Flexibility Marketing“) mit ihren Datenpunkten, z. B. `ACTIVE_POWER`, `TARGET_POWER_SETPOINT`, `STATE_OF_CHARGE`, `POWER_CONTROL_MODE` als Sensoren und `CONNECTION_TRADER`, `SYSTEM_RUNNING`, `SYSTEM_FAILURE` als Binärsensoren (Verbindungen als Konnektivität, `SYSTEM_FAILURE` als Problem). Die Zustände kommen aus `GET /api/v1/externalPlantControls/{epcId}/states` mit `livenessUpdate=false`, damit sich Home Assistant nicht als aktiver Händler meldet. Steuerbefehle (`…/commands`) bietet die Integration bewusst nicht an, sie würden in die Regelung des Händlers eingreifen. Ohne External Plant Controls (der Normalfall) ändert sich nichts und es gibt keine zusätzlichen Abfragen.
+
 ## 1.1.10
 
 ### Behoben

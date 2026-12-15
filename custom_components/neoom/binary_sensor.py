@@ -20,14 +20,33 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import NeoomConfigEntry, NeoomLocalCoordinator
-from .helpers import array_item_type, find_state, get_friendly_thing_name, parse_bool
+from .helpers import (
+    array_item_type,
+    external_plant_controls,
+    find_state,
+    get_friendly_thing_name,
+    parse_bool,
+)
 
-# Schlüssel, die die Verbindung eines Geräts beschreiben (Geräteklasse "Konnektivität").
-CONNECTIVITY_KEYS = ("CONNECTION", "CONNECTIONS")
+# Schlüssel, die die Verbindung eines Geräts beschreiben (Geräteklasse "Konnektivität"). Die
+# CONNECTION_*-Schlüssel stammen von den External Plant Controls (Verbindung zum Händler bzw. zur Anlage).
+CONNECTIVITY_KEYS = (
+    "CONNECTION",
+    "CONNECTIONS",
+    "CONNECTION_TRADER",
+    "CONNECTION_TRADER_BACKEND",
+    "CONNECTION_SYSTEM",
+    "GRID_CONNECTED",
+)
+
+# Schlüssel, die eine Störung melden (Geräteklasse "Problem").
+PROBLEM_KEYS = ("SYSTEM_FAILURE",)
 
 # Bekannte Schlüssel mit eigenem Symbol.
 KEY_ICONS: dict[str, str] = {
     "EPS_MODE_ACTIVE": "mdi:power-plug-battery",
+    "SYSTEM_RUNNING": "mdi:play-circle-outline",
+    "SYSTEM_AVAILABLE": "mdi:check-circle-outline",
 }
 
 
@@ -58,7 +77,9 @@ async def async_setup_entry(
         state_map: dict[str, Any] = local_coordinator.data.get("states", {})
         new_entities: list[BinarySensorEntity] = []
 
-        for thing_id, thing_data in things.items():
+        # External Plant Controls (Direkt-/Flexibilitätsvermarktung) wie Things behandeln
+        sources = {**things, **external_plant_controls(beaam_config)}
+        for thing_id, thing_data in sources.items():
             if not thing_data or not isinstance(thing_data, dict):
                 continue
 
@@ -143,6 +164,8 @@ class NeoomLocalBinarySensor(CoordinatorEntity[NeoomLocalCoordinator], BinarySen
         if self._key in CONNECTIVITY_KEYS:
             self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        elif self._key in PROBLEM_KEYS:
+            self._attr_device_class = BinarySensorDeviceClass.PROBLEM
         self._attr_icon = KEY_ICONS.get(self._key)
 
     @property

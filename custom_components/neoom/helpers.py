@@ -95,6 +95,18 @@ def get_friendly_thing_name(beaam_config: dict[str, Any], thing_id: str, default
     return default_type.replace("_", " ").title()
 
 
+def external_plant_controls(beaam_config: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Liefert die External Plant Controls (Direkt-/Flexibilitätsvermarktung) aus der Konfiguration.
+
+    Sie sind wie Things aufgebaut (type, dataPoints), haben aber keine Einstellungen. Nur Einträge,
+    die ein Objekt sind, werden zurückgegeben.
+    """
+    epcs = (beaam_config or {}).get("externalPlantControls")
+    if not isinstance(epcs, dict):
+        return {}
+    return {epc_id: epc for epc_id, epc in epcs.items() if isinstance(epc, dict)}
+
+
 def is_generic_thing(thing_data: dict[str, Any]) -> bool:
     """Prüft, ob ein Gerät (Thing) ein Generic Device ist.
 

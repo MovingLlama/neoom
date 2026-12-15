@@ -36,6 +36,7 @@ from .coordinator import (
 )
 from .helpers import (
     coerce_ingest_value,
+    external_plant_controls,
     gateway_identifier,
     is_generic_thing,
     virtual_sg_ready_dp_id,
@@ -328,7 +329,10 @@ async def async_remove_config_entry_device(
         return False
 
     local_coordinator = entry.runtime_data.local
-    known_things = (local_coordinator.beaam_config or {}).get("things", {})
+    known_things = {
+        **(local_coordinator.beaam_config or {}).get("things", {}),
+        **external_plant_controls(local_coordinator.beaam_config),
+    }
     site_id = entry.data.get(CONF_SITE_ID) or entry.entry_id
     protected_ids = {gateway_identifier(site_id)[1], site_id}
 
