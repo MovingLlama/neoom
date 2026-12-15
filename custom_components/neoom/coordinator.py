@@ -36,6 +36,7 @@ from .const import (
 )
 from .helpers import (
     SUPPORTS_VIA_DEVICE_ID,
+    external_plant_controls,
     gateway_identifier,
     get_friendly_thing_name,
     virtual_sg_ready_dp_id,
@@ -307,6 +308,19 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Hilfsfunktion: Ruft die Einstellungen eines einzelnen Geräts ('Thing') auf dem BEAAM ab."""
         return await self._fetch_thing_endpoint(thing_id, "settings", headers)
 
+    async def _fetch_epc_state(self, epc_id: str, headers: dict[str, str]) -> dict[str, Any]:
+        """Ruft die Zustände einer External Plant Control (Direkt-/Flexibilitätsvermarktung) ab.
+
+        livenessUpdate=false: Home Assistant liest nur mit und meldet sich dem Gateway nicht als
+        aktiver Händler. Fehler werden wie bei den Things nach der Abfragerunde ausgewertet.
+        """
+        url = f"http://{self.ip}/api/v1/externalPlantControls/{epc_id}/states"
+        async with asyncio.timeout(5):
+            async with self.session.get(url, headers=headers, params={"livenessUpdate": "false"}) as resp:
+                if resp.status != 200:
+                    raise ThingFetchError(f"HTTP {resp.status}")
+                return await resp.json()
+
     @callback
     def _async_track_thing_errors(self, errors: dict[str, list[str]], thing_ids: list[str]) -> None:
         """Meldet Fehler einzelner Things einmalig als Warnung und die Erholung als Info.
@@ -314,9 +328,10 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Solange ein Thing nicht erreichbar ist, landen weitere Fehler nur im Debug-Log.
         """
         things = (self.beaam_config or {}).get("things", {})
+        epcs = external_plant_controls(self.beaam_config)
 
         def _name(thing_id: str) -> str:
-            thing = things.get(thing_id)
+            thing = things.get(thing_id) or epcs.get(thing_id)
             thing_type = thing.get("type", "Thing") if isinstance(thing, dict) else "Thing"
             return get_friendly_thing_name(self.beaam_config or {}, thing_id, thing_type)
 
@@ -378,8 +393,9 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # 2. Detail-Status und Einstellungen für einzelne Geräte ("Things") abrufen
                 if self.beaam_config and "things" in self.beaam_config and isinstance(self.beaam_config["things"], dict):
                     thing_ids = list(self.beaam_config["things"].keys())
+                    epc_ids = list(external_plant_controls(self.beaam_config))
 
-                    if thing_ids:
+                    if thing_ids or epc_ids:
                         # Einstellungen nur, wenn sie fällig sind, und nur bei Things, die welche haben
                         settings_ids = (
                             [tid for tid in thing_ids if tid not in self._things_without_settings]
@@ -388,11 +404,16 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         )
                         coros_states = [self._fetch_thing_state(tid, headers) for tid in thing_ids]
                         coros_settings = [self._fetch_thing_settings(tid, headers) for tid in settings_ids]
+                        coros_epcs = [self._fetch_epc_state(eid, headers) for eid in epc_ids]
 
-                        # States und Settings in einer Runde parallel abfragen, dann wieder aufteilen
-                        results = await asyncio.gather(*coros_states, *coros_settings, return_exceptions=True)
+                        # States, Settings und External Plant Controls in einer Runde parallel abfragen,
+                        # dann wieder aufteilen
+                        results = await asyncio.gather(
+                            *coros_states, *coros_settings, *coros_epcs, return_exceptions=True
+                        )
                         results_states = results[: len(thing_ids)]
-                        results_settings = results[len(thing_ids) :]
+                        results_settings = results[len(thing_ids) : len(thing_ids) + len(settings_ids)]
+                        results_epcs = results[len(thing_ids) + len(settings_ids) :]
 
                         if fetch_settings:
                             self._settings_errors = {
@@ -407,9 +428,16 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 errors.setdefault(thing_id, []).append(f"states: {str(res) or type(res).__name__}")
                         for thing_id, reason in self._settings_errors.items():
                             errors.setdefault(thing_id, []).append(f"settings: {reason}")
-                        self._async_track_thing_errors(errors, thing_ids)
+                        for epc_id, res in zip(epc_ids, results_epcs, strict=False):
+                            if isinstance(res, BaseException):
+                                errors.setdefault(epc_id, []).append(f"states: {str(res) or type(res).__name__}")
+                        self._async_track_thing_errors(errors, thing_ids + epc_ids)
 
-                        for thing_id, res in zip(thing_ids, results_states, strict=False):
+                        # Zustände der External Plant Controls liegen wie die der Things unter der
+                        # Datenpunkt-ID und unter "<epc_id>_<Schlüssel>".
+                        for thing_id, res in zip(
+                            thing_ids + epc_ids, list(results_states) + list(results_epcs), strict=False
+                        ):
                             if isinstance(res, dict) and "states" in res:
                                 states_list = res.get("states")
                                 if isinstance(states_list, list):

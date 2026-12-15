@@ -87,6 +87,7 @@ def mock_apis(
     energy_flow_states: list | None = None,
     thing_states: dict | None = None,
     thing_settings: dict | None = None,
+    epc_states: dict | None = None,
 ) -> None:
     """Registriert Antworten für Cloud- und lokale API einer Site."""
     thing_states = thing_states or {}
@@ -109,6 +110,11 @@ def mock_apis(
         )
         aioclient_mock.get(
             f"{local_url}/things/{thing_id}/settings", json={"settings": thing_settings.get(thing_id, [])}
+        )
+    for epc_id in beaam_config.get("externalPlantControls", {}):
+        aioclient_mock.get(
+            f"{local_url}/externalPlantControls/{epc_id}/states",
+            json={"externalPlantControlId": epc_id, "states": (epc_states or {}).get(epc_id, [])},
         )
 
 

@@ -107,3 +107,38 @@ async def test_string_array_joined(hass: HomeAssistant, aioclient_mock) -> None:
     errors = _state(hass, "sensor", f"{BATTERY_ID}_dp-bat-errors")
     assert errors.state == "none"
     assert errors.attributes["values"] == []
+
+
+async def test_energy_flow_booleans_disabled(hass: HomeAssistant, aioclient_mock) -> None:
+    """Ja/Nein-Werte im Energiefluss (z. B. PRODUCERS_ONLINE) werden deaktivierte Binärsensoren am Gateway."""
+    config = make_beaam_config(THINGS, include_defaults=False)
+    config["energyFlow"] = {
+        "dataPoints": {
+            "dp-ef-prod-online": {"key": "PRODUCERS_ONLINE", "dataType": "BOOLEAN", "unitOfMeasure": "None"},
+            "dp-ef-list": {"key": "SOME_LIST", "dataType": "STRING_ARRAY[]", "unitOfMeasure": "None"},
+        }
+    }
+    mock_apis(
+        aioclient_mock,
+        config,
+        thing_states=THING_STATES,
+        energy_flow_states=[
+            {"dataPointId": "dp-ef-prod-online", "key": "PRODUCERS_ONLINE", "value": True},
+            {"dataPointId": "dp-ef-list", "key": "SOME_LIST", "value": ["A", "B"]},
+        ],
+    )
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID, title="Haus", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    online_id = registry.async_get_entity_id("binary_sensor", DOMAIN, f"beaam_{SITE_ID}_energy_flow_dp-ef-prod-online")
+    assert online_id
+    online = registry.async_get(online_id)
+    assert online.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert online.original_device_class == BinarySensorDeviceClass.CONNECTIVITY
+
+    list_id = registry.async_get_entity_id("sensor", DOMAIN, f"beaam_{SITE_ID}_energy_flow_dp-ef-list")
+    assert list_id
+    assert registry.async_get(list_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION

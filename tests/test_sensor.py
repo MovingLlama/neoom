@@ -382,3 +382,71 @@ async def test_select_shows_value_outside_option_list(hass: HomeAssistant, aiocl
     await hass.async_block_till_done()
     options = hass.states.get(entity_id).attributes["options"]
     assert options == ["automatic", "one_phase", "three_phase", "two_phase"]
+
+
+async def test_grid_feed_in_prioritization_notice(hass: HomeAssistant, aioclient_mock) -> None:
+    """Der Hinweis zur Einspeise-Priorisierung ist ein Text-Sensor; leer wird "none" angezeigt."""
+    long_notice = "Einspeisung wird priorisiert. " * 20
+    aioclient_mock.get(f"{CLOUD_API_URL}/sites/{SITE_ID}", json={"electricity_price": 25.5})
+    aioclient_mock.get(
+        f"{CLOUD_API_URL}/sites/{SITE_ID}/energy-flow/latest",
+        json={"gateways_online_state": "ONLINE", "grid_feed_in_prioritization_notice": long_notice},
+    )
+    mock_apis(aioclient_mock, make_beaam_config())
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID, title="Haus", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    notice = hass.states.get(_entity_id(hass, f"{SITE_ID}_grid_feed_in_prioritization_notice"))
+    assert len(notice.state) == 255
+    assert notice.state == long_notice.strip()[:255]
+    assert notice.attributes["text"] == long_notice
+    assert "unit_of_measurement" not in notice.attributes
+
+    coordinator = entry.runtime_data.cloud
+    coordinator.async_set_updated_data(
+        {**coordinator.data, "flow": {**coordinator.data["flow"], "grid_feed_in_prioritization_notice": ""}}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(notice.entity_id).state == "none"
+
+
+async def test_undefined_cloud_fields_disabled(hass: HomeAssistant, aioclient_mock) -> None:
+    """Sonst nicht abgebildete Cloud-Felder werden deaktiviert angelegt, Stammdaten der Site nicht."""
+    aioclient_mock.get(
+        f"{CLOUD_API_URL}/sites/{SITE_ID}",
+        json={"electricity_price": 25.5, "has_storage": True, "address": "Weg 1", "lat": "48.1"},
+    )
+    aioclient_mock.get(
+        f"{CLOUD_API_URL}/sites/{SITE_ID}/energy-flow/latest",
+        json={
+            "gateways_online_state": "ONLINE",
+            "power_grid": {"value": -250, "time": "2026-12-15T17:17:40.002Z"},
+            "fraction_pv_to_grid": {"value": 0.25, "time": "2026-12-15T17:17:40.002Z"},
+            "producers_total_count": 2,
+        },
+    )
+    mock_apis(aioclient_mock, make_beaam_config())
+    entry = MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID, title="Haus", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    for key in ("has_storage", "power_grid", "fraction_pv_to_grid"):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{SITE_ID}_{key}")
+        assert entity_id, key
+        assert registry.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    for key in ("address", "lat", "producers_total_count"):
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{SITE_ID}_{key}") is None
+
+    # Aktiviert zeigen sie den Wert mit Einheit (Anteil in Prozent)
+    from custom_components.neoom.sensor import NeoomCloudSensor, generic_cloud_specs
+
+    coordinator = entry.runtime_data.cloud
+    specs = {spec.key: spec for spec in generic_cloud_specs(coordinator.data)}
+    grid = NeoomCloudSensor(coordinator, specs["power_grid"])
+    assert grid.native_value == -250
+    assert grid.native_unit_of_measurement == "W"
+    assert NeoomCloudSensor(coordinator, specs["fraction_pv_to_grid"]).native_value == 25

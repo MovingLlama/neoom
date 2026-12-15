@@ -105,3 +105,31 @@ async def test_reconfigure_shows_and_updates_data(hass: HomeAssistant, aioclient
 
     assert result["reason"] == "reconfigure_successful"
     assert entry.runtime_data.local.key == "reconf-key"
+
+
+def test_secrets_use_password_fields() -> None:
+    """Cloud-Token und BEAAM-Key sind in allen Formularen Passwortfelder (verdeckte Eingabe)."""
+    import ast
+    from pathlib import Path
+
+    from homeassistant.helpers.selector import TextSelectorType
+
+    from custom_components.neoom import config_flow
+
+    assert config_flow.SECRET_SELECTOR.config["type"] == TextSelectorType.PASSWORD
+    tree = ast.parse(Path(config_flow.__file__).read_text(encoding="utf-8"))
+    secret_fields = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values, strict=False):
+            if (
+                isinstance(key, ast.Call)
+                and key.args
+                and isinstance(key.args[0], ast.Name)
+                and key.args[0].id in ("CONF_CLOUD_TOKEN", "CONF_BEAAM_KEY")
+            ):
+                secret_fields += 1
+                assert isinstance(value, ast.Name) and value.id == "SECRET_SELECTOR", key.args[0].id
+    # Einrichtung, Reauth, Neukonfiguration und Optionen, je Token und Key
+    assert secret_fields == 8
