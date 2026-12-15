@@ -14,6 +14,11 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .const import (
     CLOUD_API_URL,
@@ -28,6 +33,9 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
+
+# Eingabefeld für Zugangsdaten (Cloud-Token, BEAAM-Key): Die Oberfläche zeigt den Wert verdeckt an.
+SECRET_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
 def _clean_ip(ip_str: str) -> str:
@@ -143,9 +151,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Schema für das Eingabeformular in der UI definieren.
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_TOKEN, default=self.user_data.get(CONF_CLOUD_TOKEN, "")): str,
+                vol.Required(CONF_CLOUD_TOKEN, default=self.user_data.get(CONF_CLOUD_TOKEN, "")): SECRET_SELECTOR,
                 vol.Required(CONF_BEAAM_IP, default=self.user_data.get(CONF_BEAAM_IP, "")): str,
-                vol.Required(CONF_BEAAM_KEY, default=self.user_data.get(CONF_BEAAM_KEY, "")): str,
+                vol.Required(CONF_BEAAM_KEY, default=self.user_data.get(CONF_BEAAM_KEY, "")): SECRET_SELECTOR,
             }
         )
 
@@ -251,9 +259,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_TOKEN, default=reauth_entry.data.get(CONF_CLOUD_TOKEN, "")): str,
+                vol.Required(CONF_CLOUD_TOKEN, default=reauth_entry.data.get(CONF_CLOUD_TOKEN, "")): SECRET_SELECTOR,
                 vol.Required(CONF_BEAAM_IP, default=reauth_entry.data.get(CONF_BEAAM_IP, "")): str,
-                vol.Required(CONF_BEAAM_KEY, default=reauth_entry.data.get(CONF_BEAAM_KEY, "")): str,
+                vol.Required(CONF_BEAAM_KEY, default=reauth_entry.data.get(CONF_BEAAM_KEY, "")): SECRET_SELECTOR,
             }
         )
 
@@ -322,9 +330,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_TOKEN, default=current_token): str,
+                vol.Required(CONF_CLOUD_TOKEN, default=current_token): SECRET_SELECTOR,
                 vol.Required(CONF_BEAAM_IP, default=current_ip): str,
-                vol.Required(CONF_BEAAM_KEY, default=current_key): str,
+                vol.Required(CONF_BEAAM_KEY, default=current_key): SECRET_SELECTOR,
             }
         )
 
@@ -432,8 +440,8 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Coerce(int), vol.Range(min=30, max=3600)
                 ),
                 vol.Required(CONF_BEAAM_IP, default=curr_beaam_ip): str,
-                vol.Required(CONF_BEAAM_KEY, default=curr_beaam_key): str,
-                vol.Required(CONF_CLOUD_TOKEN, default=curr_cloud_token): str,
+                vol.Required(CONF_BEAAM_KEY, default=curr_beaam_key): SECRET_SELECTOR,
+                vol.Required(CONF_CLOUD_TOKEN, default=curr_cloud_token): SECRET_SELECTOR,
             }
         )
 
