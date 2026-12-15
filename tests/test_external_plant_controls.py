@@ -4,14 +4,20 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.neoom.const import DOMAIN
 
-from .conftest import BEAAM_IP, ENTRY_DATA, SITE_ID, make_beaam_config, mock_apis
+from .conftest import (
+    BEAAM_IP,
+    ENTRY_DATA,
+    SITE_ID,
+    get_device,
+    make_beaam_config,
+    mock_apis,
+)
 
 EPC_ID = "epc-1"
 EPC_CONFIG = {
@@ -55,7 +61,7 @@ def _state(hass: HomeAssistant, platform: str, unique_id: str):
 
 async def test_epc_datapoints_become_entities(hass: HomeAssistant, aioclient_mock) -> None:
     """Die Datenpunkte einer External Plant Control erscheinen als Sensoren und Binärsensoren."""
-    await _setup(hass, aioclient_mock)
+    entry = await _setup(hass, aioclient_mock)
 
     power = _state(hass, "sensor", f"{EPC_ID}_dp-epc-power")
     assert float(power.state) == -1500
@@ -71,7 +77,7 @@ async def test_epc_datapoints_become_entities(hass: HomeAssistant, aioclient_moc
     assert failure.state == STATE_OFF
     assert failure.attributes["device_class"] == BinarySensorDeviceClass.PROBLEM
 
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, EPC_ID)})
+    device = get_device(hass, (DOMAIN, EPC_ID), entry.entry_id)
     assert device is not None
     assert device.name == "neoom Direct Marketing"
 
