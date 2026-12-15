@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.1.11
 
 ### Geändert
 - **Zugangsdaten werden verdeckt eingegeben.** Cloud-Token und BEAAM-API-Key sind in Einrichtung, Reauth, Neukonfiguration und Optionen Passwortfelder (Rückmeldung aus der Prüfung für HACS Default).
