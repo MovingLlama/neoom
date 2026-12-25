@@ -38,7 +38,6 @@ from .helpers import (
     SUPPORTS_VIA_DEVICE_ID,
     external_plant_controls,
     gateway_identifier,
-    get_friendly_thing_name,
     virtual_sg_ready_dp_id,
 )
 
@@ -47,13 +46,18 @@ class ThingFetchError(Exception):
     """Das Gateway hat die Abfrage eines Things nicht mit HTTP 200 beantwortet."""
 
 
-def _describe_send_error(what: str, key: str, value: Any, err: Exception) -> str:
+def _safe_error(err: BaseException) -> str:
+    """ThingFetchError enthält nur den von uns erzeugten HTTP-Status."""
+    return str(err) if isinstance(err, ThingFetchError) else type(err).__name__
+
+
+def _describe_send_error(what: str, key: str, err: Exception) -> str:
     """Beschreibt einen Fehler beim Senden an das Gateway so, dass er in der Oberfläche lesbar ist."""
     if isinstance(err, aiohttp.ClientResponseError):
-        return f"Das BEAAM Gateway hat {what} {key} = {value} abgelehnt (HTTP {err.status} {err.message})."
+        return f"Das BEAAM Gateway hat {what} {key} abgelehnt (HTTP {err.status})."
     if isinstance(err, TimeoutError):
         return f"Das BEAAM Gateway hat auf {what} {key} nicht rechtzeitig geantwortet."
-    return f"{what} {key} konnte nicht an das BEAAM Gateway gesendet werden: {err}"
+    return f"{what} {key} konnte nicht an das BEAAM Gateway gesendet werden: {type(err).__name__}"
 
 
 class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -139,10 +143,10 @@ class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except aiohttp.ClientError as err:
             # Fängt alle Fehler ab, die während der HTTP-Kommunikation auftreten
             # (z.B. Verbindungsabbrüche, DNS-Probleme).
-            raise UpdateFailed(f"Fehler bei der Kommunikation mit der neoom AI API: {err}") from err
-        except TimeoutError as err:
+            raise UpdateFailed(f"Fehler bei der Kommunikation mit der neoom AI API: {type(err).__name__}") from None
+        except TimeoutError:
             # Fängt Überschreitungen des asyncio.timeout ab
-            raise UpdateFailed("Timeout bei der Verbindung zur neoom AI API.") from err
+            raise UpdateFailed("Timeout bei der Verbindung zur neoom AI API.") from None
 
 
 class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -229,10 +233,10 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             if self.beaam_config is None:
                 # Ohne Konfiguration können keine Entitäten angelegt werden.
-                raise UpdateFailed(f"Konnte BEAAM Konfiguration nicht laden: {err}") from err
+                raise UpdateFailed(f"Konnte BEAAM Konfiguration nicht laden: {type(err).__name__}") from None
             LOGGER.warning(
                 "Neuladen der BEAAM Konfiguration fehlgeschlagen (%s). Verwende bisherige Konfiguration.",
-                err,
+                type(err).__name__,
             )
             self._config_refresh_due = now + CONFIG_RETRY_INTERVAL
             return
@@ -242,10 +246,10 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         old_version = (self.beaam_config or {}).get("versionTimestamp")
         new_version = (new_config or {}).get("versionTimestamp")
         if old_version is not None and old_version == new_version:
-            LOGGER.debug("BEAAM Konfiguration unverändert (versionTimestamp %s).", new_version)
+            LOGGER.debug("BEAAM Konfiguration unverändert.")
             return
         if self.beaam_config is not None:
-            LOGGER.info("BEAAM Konfiguration hat sich geändert (versionTimestamp %s -> %s).", old_version, new_version)
+            LOGGER.info("BEAAM Konfiguration hat sich geändert.")
         self.beaam_config = new_config
 
     async def _fetch_config(self) -> dict[str, Any]:
@@ -327,28 +331,20 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         Solange ein Thing nicht erreichbar ist, landen weitere Fehler nur im Debug-Log.
         """
-        things = (self.beaam_config or {}).get("things", {})
-        epcs = external_plant_controls(self.beaam_config)
-
-        def _name(thing_id: str) -> str:
-            thing = things.get(thing_id) or epcs.get(thing_id)
-            thing_type = thing.get("type", "Thing") if isinstance(thing, dict) else "Thing"
-            return get_friendly_thing_name(self.beaam_config or {}, thing_id, thing_type)
-
         for thing_id in thing_ids:
             thing_errors = errors.get(thing_id)
             if thing_errors and thing_id not in self._unreachable_things:
                 self._unreachable_things.add(thing_id)
                 LOGGER.warning(
-                    "Gerät '%s' (%s) ist über das BEAAM Gateway nicht abrufbar: %s. "
+                    "Gerät '%s' ist über das BEAAM Gateway nicht abrufbar: %s. "
                     "Weitere Fehler werden nur im Debug-Log protokolliert.",
-                    _name(thing_id), thing_id, "; ".join(thing_errors),
+                    thing_id, "; ".join(thing_errors),
                 )
             elif thing_errors:
                 LOGGER.debug("Gerät '%s' weiterhin nicht abrufbar: %s", thing_id, "; ".join(thing_errors))
             elif thing_id in self._unreachable_things:
                 self._unreachable_things.discard(thing_id)
-                LOGGER.info("Gerät '%s' (%s) ist wieder erreichbar.", _name(thing_id), thing_id)
+                LOGGER.info("Gerät '%s' ist wieder erreichbar.", thing_id)
 
         # Things, die das Gateway nicht mehr meldet, nicht weiter verfolgen
         self._unreachable_things.intersection_update(thing_ids)
@@ -392,7 +388,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 except ConfigEntryAuthFailed:
                     raise
                 except Exception as err:
-                    LOGGER.warning("Fehler beim Abrufen des globalen Site-Status (site/state): %s. Versuche dennoch, den Status der einzelnen Geräte abzurufen.", err)
+                    LOGGER.warning("Fehler beim Abrufen des globalen Site-Status (site/state): %s. Versuche dennoch, den Status der einzelnen Geräte abzurufen.", type(err).__name__)
 
                 # 2. Detail-Status und Einstellungen für einzelne Geräte ("Things") abrufen
                 if self.beaam_config and "things" in self.beaam_config and isinstance(self.beaam_config["things"], dict):
@@ -421,7 +417,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                         if fetch_settings:
                             self._settings_errors = {
-                                thing_id: str(res) or type(res).__name__
+                                thing_id: _safe_error(res)
                                 for thing_id, res in zip(settings_ids, results_settings, strict=False)
                                 if isinstance(res, BaseException)
                             }
@@ -429,12 +425,12 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         errors: dict[str, list[str]] = {}
                         for thing_id, res in zip(thing_ids, results_states, strict=False):
                             if isinstance(res, BaseException):
-                                errors.setdefault(thing_id, []).append(f"states: {str(res) or type(res).__name__}")
+                                errors.setdefault(thing_id, []).append(f"states: {_safe_error(res)}")
                         for thing_id, reason in self._settings_errors.items():
                             errors.setdefault(thing_id, []).append(f"settings: {reason}")
                         for epc_id, res in zip(epc_ids, results_epcs, strict=False):
                             if isinstance(res, BaseException):
-                                errors.setdefault(epc_id, []).append(f"states: {str(res) or type(res).__name__}")
+                                errors.setdefault(epc_id, []).append(f"states: {_safe_error(res)}")
                         self._async_track_thing_errors(errors, thing_ids + epc_ids)
 
                         # Zustände der External Plant Controls liegen wie die der Things unter der
@@ -483,9 +479,9 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except ConfigEntryAuthFailed:
             raise
         except aiohttp.ClientError as err:
-            raise UpdateFailed(f"Kommunikationsfehler (Netzwerk/HTTP) mit BEAAM Gateway: {err}") from err
-        except TimeoutError as err:
-            raise UpdateFailed("Timeout beim Erfassen lokaler Daten via BEAAM.") from err
+            raise UpdateFailed(f"Kommunikationsfehler (Netzwerk/HTTP) mit BEAAM Gateway: {type(err).__name__}") from None
+        except TimeoutError:
+            raise UpdateFailed("Timeout beim Erfassen lokaler Daten via BEAAM.") from None
 
 
     async def async_send_command(self, thing_id: str, key: str, value: Any) -> None:
@@ -503,16 +499,12 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
         ]
 
-        LOGGER.debug("Sende Befehl an lokales BEAAM Gerät '%s': '%s' = '%s'", thing_id, key, value)
-
         try:
             async with asyncio.timeout(10):
                 async with self.session.post(url, headers=headers, json=payload) as resp:
                     resp.raise_for_status()
-                    LOGGER.info("Befehl an BEAAM erfolgreich gesendet: %s -> %s", key, value)
         except (aiohttp.ClientError, TimeoutError) as err:
-            LOGGER.error("Schwerwiegender Fehler beim Senden des Befehls an '%s': %s", thing_id, err)
-            raise HomeAssistantError(_describe_send_error("Befehl", key, value, err)) from err
+            raise HomeAssistantError(_describe_send_error("Befehl", key, err)) from None
 
         # Außerhalb des Timeouts: Ein langsamer Refresh macht den gesendeten Befehl nicht ungültig
         await self.async_request_refresh()
@@ -532,16 +524,12 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
         ]
 
-        LOGGER.debug("Sende State-Ingest an lokales BEAAM Gerät '%s': '%s' = '%s'", thing_id, key, value)
-
         try:
             async with asyncio.timeout(10):
                 async with self.session.post(url, headers=headers, json=payload) as resp:
                     resp.raise_for_status()
-                    LOGGER.info("State-Ingest an BEAAM erfolgreich gesendet: %s -> %s", key, value)
         except (aiohttp.ClientError, TimeoutError) as err:
-            LOGGER.error("Schwerwiegender Fehler beim Senden des States an '%s': %s", thing_id, err)
-            raise HomeAssistantError(_describe_send_error("State-Ingest", key, value, err)) from err
+            raise HomeAssistantError(_describe_send_error("State-Ingest", key, err)) from None
 
         # Außerhalb des Timeouts: Ein langsamer Refresh macht den gesendeten Wert nicht ungültig
         await self.async_request_refresh()
@@ -576,15 +564,10 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
         ]
 
-        LOGGER.info("Sende Einstellung an lokales BEAAM Gerät '%s': '%s' = '%s' (Roh: %s)", thing_id, key, api_value, value)
-
         try:
             async with asyncio.timeout(10):
                 async with self.session.put(url, headers=headers, json=payload) as resp:
-                    response_text = await resp.text()
-                    LOGGER.debug("BEAAM Antwort erhalten (Status: %s): %s", resp.status, response_text)
                     resp.raise_for_status()
-                    LOGGER.info("Einstellung an BEAAM erfolgreich gesendet: %s -> %s", key, api_value)
 
                     if self.data:
                         if "settings" not in self.data:
@@ -593,8 +576,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self.data["settings"][thing_id] = {}
                         self.data["settings"][thing_id][key] = api_value
         except (aiohttp.ClientError, TimeoutError) as err:
-            LOGGER.error("Schwerwiegender Fehler beim Senden der Einstellung an '%s': %s", thing_id, err)
-            raise HomeAssistantError(_describe_send_error("Einstellung", key, api_value, err)) from err
+            raise HomeAssistantError(_describe_send_error("Einstellung", key, err)) from None
 
         # Die Einstellung gilt als gesetzt, sobald das Gateway sie angenommen hat. Der neue Wert
         # wird sofort angezeigt und kurz darauf im Hintergrund vom Gateway bestätigt.

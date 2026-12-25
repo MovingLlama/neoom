@@ -176,10 +176,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: NeoomConfigEntry) -> boo
             )
             try:
                 api_value = coerce_ingest_value(data_type, value)
-            except ValueError as err:
+            except ValueError:
                 raise ServiceValidationError(
-                    f"Wert für {key} passt nicht zum Datentyp {data_type}: {err}"
-                ) from err
+                    f"Wert für {key} passt nicht zum Datentyp {data_type}"
+                ) from None
 
             await loc_coord.async_ingest_state(thing_id, key, api_value)
             sent = True
@@ -297,7 +297,7 @@ def _async_migrate_gateway_device(hass: HomeAssistant, entry: NeoomConfigEntry) 
         legacy_device = device_registry.async_get_device_by_identifier(legacy_identifier, entry.entry_id)
         if legacy_device is not None:
             device_registry.async_update_device(legacy_device.id, new_identifiers={own_identifier})
-            LOGGER.info("BEAAM Gateway Gerät auf Kennung %s umgestellt.", own_identifier[1])
+            LOGGER.info("BEAAM Gateway-Gerätekennung aktualisiert.")
         return
 
     legacy_device = device_registry.async_get_device(identifiers={legacy_identifier})
@@ -306,7 +306,7 @@ def _async_migrate_gateway_device(hass: HomeAssistant, entry: NeoomConfigEntry) 
 
     if legacy_device.config_entries == {entry.entry_id}:
         device_registry.async_update_device(legacy_device.id, new_identifiers={own_identifier})
-        LOGGER.info("BEAAM Gateway Gerät auf Kennung %s umgestellt.", own_identifier[1])
+        LOGGER.info("BEAAM Gateway-Gerätekennung aktualisiert.")
         return
 
     device_registry.async_update_device(
@@ -317,7 +317,7 @@ def _async_migrate_gateway_device(hass: HomeAssistant, entry: NeoomConfigEntry) 
     LOGGER.warning(
         "Das BEAAM Gateway Gerät wurde von mehreren Sites geteilt. Eintrag %s erhält ein eigenes Gerät; "
         "Bereich und Zuordnungen bitte prüfen.",
-        entry.title,
+        entry.entry_id,
     )
 
 

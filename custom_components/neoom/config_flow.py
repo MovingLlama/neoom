@@ -118,7 +118,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 errors["base"] = "cannot_connect"
                                 LOGGER.error("Keine Sites in der API-Antwort gefunden oder falsches Format.")
             except Exception as e:
-                LOGGER.warning("Fehler beim Abrufen der Sites im Config Flow: %s", e)
+                LOGGER.warning("Fehler beim Abrufen der Sites im Config Flow: %s", type(e).__name__)
                 if "base" not in errors:
                     errors["base"] = "cannot_connect"
 
@@ -134,7 +134,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             else:
                                 resp.raise_for_status()
                 except Exception as e:
-                    LOGGER.warning("Fehler bei der Verbindung zum lokalen BEAAM Gateway (%s): %s", beaam_ip, e)
+                    LOGGER.warning("Fehler bei der Verbindung zum lokalen BEAAM Gateway: %s", type(e).__name__)
                     if "base" not in errors:
                         errors["base"] = "cannot_connect"
 
@@ -151,9 +151,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Schema für das Eingabeformular in der UI definieren.
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_TOKEN, default=self.user_data.get(CONF_CLOUD_TOKEN, "")): SECRET_SELECTOR,
+                vol.Required(CONF_CLOUD_TOKEN): SECRET_SELECTOR,
                 vol.Required(CONF_BEAAM_IP, default=self.user_data.get(CONF_BEAAM_IP, "")): str,
-                vol.Required(CONF_BEAAM_KEY, default=self.user_data.get(CONF_BEAAM_KEY, "")): SECRET_SELECTOR,
+                vol.Required(CONF_BEAAM_KEY): SECRET_SELECTOR,
             }
         )
 
@@ -210,9 +210,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         reauth_entry = self._get_reauth_entry()
 
         if user_input is not None:
-            token = user_input[CONF_CLOUD_TOKEN]
+            token = user_input.get(CONF_CLOUD_TOKEN) or reauth_entry.data.get(CONF_CLOUD_TOKEN, "")
             ip = _clean_ip(user_input[CONF_BEAAM_IP])
-            key = user_input[CONF_BEAAM_KEY]
+            key = user_input.get(CONF_BEAAM_KEY) or reauth_entry.data.get(CONF_BEAAM_KEY, "")
             site_id = reauth_entry.data.get(CONF_SITE_ID)
 
             session = async_get_clientsession(self.hass)
@@ -227,7 +227,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         else:
                             resp.raise_for_status()
             except Exception as e:
-                LOGGER.warning("Reauth Cloud-Prüfung fehlgeschlagen: %s", e)
+                LOGGER.warning("Reauth Cloud-Prüfung fehlgeschlagen: %s", type(e).__name__)
                 if "base" not in errors:
                     errors["base"] = "cannot_connect"
 
@@ -242,7 +242,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             else:
                                 resp.raise_for_status()
                 except Exception as e:
-                    LOGGER.warning("Reauth BEAAM-Prüfung fehlgeschlagen: %s", e)
+                    LOGGER.warning("Reauth BEAAM-Prüfung fehlgeschlagen: %s", type(e).__name__)
                     if "base" not in errors:
                         errors["base"] = "cannot_connect"
 
@@ -259,9 +259,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_TOKEN, default=reauth_entry.data.get(CONF_CLOUD_TOKEN, "")): SECRET_SELECTOR,
+                vol.Optional(CONF_CLOUD_TOKEN): SECRET_SELECTOR,
                 vol.Required(CONF_BEAAM_IP, default=reauth_entry.data.get(CONF_BEAAM_IP, "")): str,
-                vol.Required(CONF_BEAAM_KEY, default=reauth_entry.data.get(CONF_BEAAM_KEY, "")): SECRET_SELECTOR,
+                vol.Optional(CONF_BEAAM_KEY): SECRET_SELECTOR,
             }
         )
 
@@ -279,9 +279,9 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            token = user_input[CONF_CLOUD_TOKEN]
+            token = user_input.get(CONF_CLOUD_TOKEN) or reconfigure_entry.data.get(CONF_CLOUD_TOKEN, "")
             ip = _clean_ip(user_input[CONF_BEAAM_IP])
-            key = user_input[CONF_BEAAM_KEY]
+            key = user_input.get(CONF_BEAAM_KEY) or reconfigure_entry.data.get(CONF_BEAAM_KEY, "")
             site_id = reconfigure_entry.data.get(CONF_SITE_ID)
 
             session = async_get_clientsession(self.hass)
@@ -296,7 +296,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         else:
                             resp.raise_for_status()
             except Exception as e:
-                LOGGER.warning("Reconfigure Cloud-Prüfung fehlgeschlagen: %s", e)
+                LOGGER.warning("Reconfigure Cloud-Prüfung fehlgeschlagen: %s", type(e).__name__)
                 errors["base"] = "cannot_connect"
 
             # 2. BEAAM Validierung
@@ -310,7 +310,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             else:
                                 resp.raise_for_status()
                 except Exception as e:
-                    LOGGER.warning("Reconfigure BEAAM-Prüfung fehlgeschlagen: %s", e)
+                    LOGGER.warning("Reconfigure BEAAM-Prüfung fehlgeschlagen: %s", type(e).__name__)
                     errors["base"] = "cannot_connect"
 
             if not errors:
@@ -324,15 +324,13 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     },
                 )
 
-        current_token = reconfigure_entry.data.get(CONF_CLOUD_TOKEN, "")
         current_ip = reconfigure_entry.data.get(CONF_BEAAM_IP, "")
-        current_key = reconfigure_entry.data.get(CONF_BEAAM_KEY, "")
 
         data_schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_TOKEN, default=current_token): SECRET_SELECTOR,
+                vol.Optional(CONF_CLOUD_TOKEN): SECRET_SELECTOR,
                 vol.Required(CONF_BEAAM_IP, default=current_ip): str,
-                vol.Required(CONF_BEAAM_KEY, default=current_key): SECRET_SELECTOR,
+                vol.Optional(CONF_BEAAM_KEY): SECRET_SELECTOR,
             }
         )
 
@@ -380,7 +378,7 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
                             else:
                                 resp.raise_for_status()
                 except Exception as e:
-                    LOGGER.warning("Optionen-Validierung Cloud fehlgeschlagen: %s", e)
+                    LOGGER.warning("Optionen-Validierung Cloud fehlgeschlagen: %s", type(e).__name__)
                     errors["base"] = "cannot_connect"
 
             if not errors and (ip or key):
@@ -395,7 +393,7 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
                             else:
                                 resp.raise_for_status()
                 except Exception as e:
-                    LOGGER.warning("Optionen-Validierung BEAAM (%s) fehlgeschlagen: %s", check_ip, e)
+                    LOGGER.warning("Optionen-Validierung BEAAM fehlgeschlagen: %s", type(e).__name__)
                     errors["base"] = "cannot_connect"
 
             if not errors:
@@ -428,8 +426,6 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
             self.config_entry.data.get(CONF_SCAN_INTERVAL_CLOUD, DEFAULT_SCAN_INTERVAL_CLOUD),
         )
         curr_beaam_ip = self.config_entry.data.get(CONF_BEAAM_IP, "")
-        curr_beaam_key = self.config_entry.data.get(CONF_BEAAM_KEY, "")
-        curr_cloud_token = self.config_entry.data.get(CONF_CLOUD_TOKEN, "")
 
         options_schema = vol.Schema(
             {
@@ -440,8 +436,8 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Coerce(int), vol.Range(min=30, max=3600)
                 ),
                 vol.Required(CONF_BEAAM_IP, default=curr_beaam_ip): str,
-                vol.Required(CONF_BEAAM_KEY, default=curr_beaam_key): SECRET_SELECTOR,
-                vol.Required(CONF_CLOUD_TOKEN, default=curr_cloud_token): SECRET_SELECTOR,
+                vol.Optional(CONF_BEAAM_KEY): SECRET_SELECTOR,
+                vol.Optional(CONF_CLOUD_TOKEN): SECRET_SELECTOR,
             }
         )
 

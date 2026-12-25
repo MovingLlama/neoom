@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, LOGGER, SettingSpec
+from .const import DOMAIN, SettingSpec
 from .coordinator import NeoomConfigEntry, NeoomLocalCoordinator
 from .helpers import classify_setting, get_friendly_thing_name
 
@@ -133,13 +133,11 @@ class NeoomSettingSwitch(CoordinatorEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Schaltet den Schalter ein."""
-        LOGGER.info("Schalte Einstellung %s am Gerät %s EIN", self._setting_key, self._thing_id)
         # Sende den String "true" an die API
         await self.coordinator.async_send_setting(self._thing_id, self._setting_key, "true")
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Schaltet den Schalter aus."""
-        LOGGER.info("Schalte Einstellung %s am Gerät %s AUS", self._setting_key, self._thing_id)
         await self.coordinator.async_send_setting(self._thing_id, self._setting_key, "false")
 
     @property

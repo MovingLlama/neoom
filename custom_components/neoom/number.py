@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, LOGGER, SettingSpec
+from .const import DOMAIN, SettingSpec
 from .coordinator import NeoomConfigEntry, NeoomLocalCoordinator
 from .helpers import classify_setting, get_friendly_thing_name, is_ingest_entity_wanted
 
@@ -266,7 +266,6 @@ class NeoomLocalNumber(CoordinatorEntity, NumberEntity):
         if self._uom_raw == "Wh":
             api_value = round(value * 1000.0)
 
-        LOGGER.info("Setze %s auf %s", self._key, api_value)
         await self.coordinator.async_send_command(self._thing_id, self._key, api_value)
 
     @property
@@ -316,7 +315,6 @@ class NeoomIngestNumber(NeoomLocalNumber):
         if self._uom_raw == "Wh":
             api_value = round(value * 1000.0)
 
-        LOGGER.info("Sende State Ingest für %s auf %s", self._key, api_value)
         await self.coordinator.async_ingest_state(self._thing_id, self._key, api_value)
 
 
@@ -394,7 +392,6 @@ class NeoomSettingNumber(CoordinatorEntity, NumberEntity):
         if self._scale != 1:
             api_value = round(value * self._scale)
 
-        LOGGER.info("Setze Einstellung %s am Gerät %s auf %s", self._setting_key, self._thing_id, api_value)
         # Sende den neuen Einstellwert an das BEAAM Gateway.
         await self.coordinator.async_send_setting(self._thing_id, self._setting_key, api_value)
 

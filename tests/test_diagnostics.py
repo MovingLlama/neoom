@@ -1,6 +1,5 @@
 """Tests für die Diagnosedaten."""
 
-from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -52,6 +51,8 @@ async def test_diagnostics_redact_credentials(hass: HomeAssistant, aioclient_moc
     assert await async_setup_component(hass, DOMAIN, {})
     await hass.async_block_till_done()
 
+    entry.runtime_data.local.data["settings"] = {"hidden-key-123": {"custom": "private-456"}}
+    entry.runtime_data.local._unreachable_things.add("hidden-device-789")
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
 
     text = str(diagnostics)
@@ -60,7 +61,9 @@ async def test_diagnostics_redact_credentials(hass: HomeAssistant, aioclient_moc
         "org-4711", "Musterweg", "48.1234", "14.5678",
     ):
         assert secret not in text, secret
-    assert diagnostics["entry"]["data"]["beaam_key"] == REDACTED
-    assert diagnostics["local"]["states"]["dp-inv-power"]["value"] == 100
-    assert diagnostics["cloud"]["data"]["site"]["electricity_price"] == 15.45
-    assert INVERTER_ID in diagnostics["local"]["config"]["things"]
+    for private in ("hidden-key-123", "private-456", "hidden-device-789", INVERTER_ID):
+        assert private not in text
+    assert diagnostics["entry"] == {"version": 2}
+    assert diagnostics["local"]["unreachable_count"] == 1
+    assert diagnostics["local"]["thing_count"] == 2
+    assert diagnostics["cloud"]["last_update_success"]

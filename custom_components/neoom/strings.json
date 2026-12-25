@@ -19,7 +19,7 @@
       },
       "reauth_confirm": {
         "title": "Reauthenticate neoom AI",
-        "description": "Please enter your updated neoom AI and BEAAM credentials.",
+        "description": "Please enter your updated neoom AI and BEAAM credentials. Leave the token and API key blank to keep the saved values.",
         "data": {
           "cloud_token": "neoom AI Bearer Token",
           "beaam_ip": "Local IP of BEAAM (e.g. 192.168.1.50)",
@@ -28,7 +28,7 @@
       },
       "reconfigure": {
         "title": "Reconfigure neoom AI",
-        "description": "Update connection details for neoom AI and BEAAM.",
+        "description": "Update connection details for neoom AI and BEAAM. Leave the token and API key blank to keep the saved values.",
         "data": {
           "cloud_token": "neoom AI Bearer Token",
           "beaam_ip": "Local IP of BEAAM (e.g. 192.168.1.50)",
@@ -51,7 +51,7 @@
     "step": {
       "init": {
         "title": "neoom AI Options",
-        "description": "Configure polling intervals and connection details for neoom AI.",
+        "description": "Configure polling intervals and connection details for neoom AI. Leave the token and API key blank to keep the saved values.",
         "data": {
           "scan_interval_local": "Local update interval in seconds (5-300s)",
           "scan_interval_cloud": "Cloud update interval in seconds (30-3600s)",

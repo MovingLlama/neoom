@@ -1,5 +1,9 @@
 """Tests für Reauth, Reconfigure und Optionen-Fluss."""
 
+from unittest.mock import patch
+
+import pytest
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -157,3 +161,47 @@ async def test_user_flow_loads_and_unloads_entry(hass: HomeAssistant, aioclient_
     assert entry.unique_id == SITE_ID
     assert entry.state is ConfigEntryState.LOADED
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def _assert_no_secret_defaults(result):
+    fields = [k for k in result["data_schema"].schema if k in (CONF_BEAAM_KEY, CONF_CLOUD_TOKEN)]
+    assert len(fields) == 2
+    for field in fields:
+        assert field.default is vol.UNDEFINED
+        assert not field.description or "suggested_value" not in field.description
+
+
+@pytest.mark.parametrize("step", ["options", "reauth", "reconfigure"])
+async def test_blank_or_omitted_credentials(hass: HomeAssistant, aioclient_mock, step) -> None:
+    entry = await _loaded_entry(hass, aioclient_mock)
+    manager = hass.config_entries.flow
+    data = {CONF_BEAAM_IP: BEAAM_IP, CONF_BEAAM_KEY: ""}
+    if step == "options":
+        manager = hass.config_entries.options
+        result = await manager.async_init(entry.entry_id)
+        data.update({CONF_SCAN_INTERVAL_LOCAL: 30, CONF_SCAN_INTERVAL_CLOUD: 600})
+    elif step == "reauth":
+        result = await entry.start_reauth_flow(hass)
+    else:
+        result = await entry.start_reconfigure_flow(hass)
+    _assert_no_secret_defaults(result)
+    result = await manager.async_configure(result["flow_id"], user_input=data)
+    await hass.async_block_till_done()
+    assert result["type"] in (FlowResultType.CREATE_ENTRY, FlowResultType.ABORT)
+    assert entry.runtime_data.local.key == ENTRY_DATA[CONF_BEAAM_KEY]
+    assert entry.runtime_data.cloud.token == ENTRY_DATA[CONF_CLOUD_TOKEN]
+
+
+async def test_failed_setup_does_not_echo_secrets(hass: HomeAssistant, caplog) -> None:
+    assert await async_setup_component(hass, DOMAIN, {})
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": "user"})
+    _assert_no_secret_defaults(result)
+    data = {k: v for k, v in ENTRY_DATA.items() if k != CONF_SITE_ID}
+    with patch("custom_components.neoom.config_flow.async_get_clientsession") as session:
+        session.return_value.get.side_effect = ValueError(str(data))
+        result = await flow.async_configure(result["flow_id"], user_input=data)
+    assert result["errors"]["base"] == "cannot_connect"
+    _assert_no_secret_defaults(result)
+    for key in (CONF_BEAAM_KEY, CONF_CLOUD_TOKEN):
+        assert data[key] not in caplog.text

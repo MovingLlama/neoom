@@ -76,7 +76,7 @@ async def test_send_setting_error_skips_refresh(hass: HomeAssistant, aioclient_m
     aioclient_mock.put(f"{THING_URL}/settings", status=400)
 
     with patch.object(local, "async_request_refresh", AsyncMock()) as refresh:
-        with pytest.raises(HomeAssistantError, match="MAX_POWER = 5000 abgelehnt \\(HTTP 400"):
+        with pytest.raises(HomeAssistantError, match="MAX_POWER abgelehnt \\(HTTP 400"):
             await local.async_send_setting(INVERTER_ID, "MAX_POWER", 5000)
 
         _fire_after_delay(hass)
@@ -89,7 +89,7 @@ async def test_rejected_command_raises_readable_error(hass: HomeAssistant, aiocl
     _, local = await _setup(hass, aioclient_mock)
     aioclient_mock.post(f"{THING_URL}/commands", status=500)
 
-    with pytest.raises(HomeAssistantError, match="Befehl MODE = FORCE_1_PHASE abgelehnt \\(HTTP 500"):
+    with pytest.raises(HomeAssistantError, match="Befehl MODE abgelehnt \\(HTTP 500"):
         await local.async_send_command(INVERTER_ID, "MODE", "FORCE_1_PHASE")
 
 
@@ -308,3 +308,21 @@ async def test_partial_outage_updates_reachable_meter(hass: HomeAssistant, aiocl
     assert f"{INVERTER_ID}_POWER" not in local.data["states"]
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{GENERIC_ID}_dp-gen-power")
     assert entity_id and float(hass.states.get(entity_id).state) == 456
+
+
+async def test_private_payloads_and_transport_errors(hass: HomeAssistant, aioclient_mock, caplog) -> None:
+    """Weder Servertext, Eingabewert noch Ausnahme gelangt in die Integrationslogs."""
+    entry, local = await _setup(hass, aioclient_mock)
+    caplog.set_level(logging.DEBUG, logger="custom_components.neoom")
+    secret = "synthetic-private-payload"
+    aioclient_mock.put(f"{THING_URL}/settings", json={"unknown": secret})
+    await local.async_send_setting(INVERTER_ID, "MODE", secret)
+    with patch.object(local.session, "post", side_effect=ClientConnectionError(secret)):
+        for send in (local.async_send_command, local.async_ingest_state):
+            with pytest.raises(HomeAssistantError) as error:
+                await send(INVERTER_ID, "MODE", secret)
+            assert secret not in str(error.value)
+    with patch.object(local.session, "get", side_effect=ClientConnectionError(secret)):
+        await local.async_refresh()
+        await entry.runtime_data.cloud.async_refresh()
+    assert secret not in caplog.text

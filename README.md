@@ -116,7 +116,7 @@ After successful setup, your devices and entities will appear automatically. New
 
 **Multiple sites:** Each site (with its BEAAM Gateway) is set up as its own integration entry. Simply add the integration again and select the next site; sites that are already set up are not offered again.
 
-Access data (token, IP, key) can be changed later via the gear icon, **Reconfigure**, or the re-authentication prompt.
+Access data (token, IP, key) can be changed later via the gear icon, **Reconfigure**, or the re-authentication prompt. Leave the token or key blank to retain it.
 
 **Security note:** The BEAAM local API only offers unencrypted HTTP. The BEAAM API key and all values are sent in plain text on your network. Only use the integration within your trusted local network (ideally a separate VLAN for energy devices), and never forward the BEAAM's port to the internet. The neoom AI Cloud connection uses HTTPS.
 
@@ -169,7 +169,7 @@ logger:
 * Search in *Settings -> System -> Logs* for entries starting with `neoom`.
 
 **Diagnostics for bug reports**
-* *Settings -> Devices & services -> neoom AI -> ⋮ -> Download diagnostics* creates a file with the device structure, current values and settings. Tokens, API key, IP address, site ID, site name/address, serial numbers and RFID cards are removed, so the file can be attached to an issue.
+* *Settings -> Devices & services -> neoom AI -> ⋮ -> Download diagnostics* reports only the entry schema version, update status and aggregate counts. No raw configuration, readings or settings are included.
 
 ---
 
@@ -289,7 +289,7 @@ Nach erfolgreicher Einrichtung tauchen Ihre Geräte und Entitäten automatisch a
 
 **Mehrere Standorte:** Jeder Standort (Site) mit seinem BEAAM Gateway wird als eigener Integrationseintrag eingerichtet. Fügen Sie die Integration einfach erneut hinzu und wählen Sie den nächsten Standort; bereits eingerichtete Standorte werden nicht mehr angeboten.
 
-Zugangsdaten (Token, IP, Key) können später über das Zahnrad, **Neu konfigurieren** oder die Aufforderung zur erneuten Anmeldung geändert werden.
+Zugangsdaten (Token, IP, Key) können später über das Zahnrad, **Neu konfigurieren** oder die Aufforderung zur erneuten Anmeldung geändert werden. Leere Felder für Token oder Key behalten den gespeicherten Wert.
 
 **Sicherheitshinweis:** Die lokale API des BEAAM bietet nur unverschlüsseltes HTTP an. Der BEAAM API Key und alle Werte gehen im Klartext durch Ihr Netzwerk. Verwenden Sie die Integration nur in Ihrem vertrauenswürdigen lokalen Netz (idealerweise einem eigenen VLAN für Energiegeräte) und geben Sie den Port des BEAAM niemals ins Internet frei. Die Verbindung zur neoom AI Cloud nutzt HTTPS.
 
@@ -343,7 +343,7 @@ logger:
 Suchen Sie anschließend unter *Einstellungen -> System -> Protokolle* nach Einträgen mit dem Präfix `neoom`.
 
 **Diagnosedaten für Fehlerberichte**
-Unter *Einstellungen -> Geräte & Dienste -> neoom AI -> ⋮ -> Diagnosedaten herunterladen* erstellt Home Assistant eine Datei mit Gerätestruktur, aktuellen Werten und Einstellungen. Token, API-Key, IP-Adresse, Site-ID, Name/Adresse der Site, Seriennummern und RFID-Karten sind entfernt, sodass die Datei einem Issue angehängt werden kann.
+Unter *Einstellungen -> Geräte & Dienste -> neoom AI -> ⋮ -> Diagnosedaten herunterladen* zeigt die Integration nur die Eintragsversion, den Aktualisierungsstatus und Zähler an. Konfiguration, Messwerte und Einstellungen bleiben privat.
 
 ---
 

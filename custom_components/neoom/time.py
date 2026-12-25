@@ -134,14 +134,13 @@ class NeoomSettingTime(CoordinatorEntity, TimeEntity):
                 if len(parts) >= 2:
                     return time(hour=parts[0], minute=parts[1])
             except (ValueError, IndexError):
-                LOGGER.error("Ungültiges Zeitformat für Einstellung %s: %s", self._setting_key, val)
+                LOGGER.error("Ungültiges Zeitformat für Einstellung %s", self._setting_key)
         return None
 
     async def async_set_value(self, value: time) -> None:
         """Wird aufgerufen, wenn der Benutzer einen neuen Uhrzeitwert einstellt."""
         # Konvertiere time Objekt in das API Format "HH:MM"
         api_value = value.strftime("%H:%M")
-        LOGGER.info("Setze Uhrzeit-Einstellung %s am Gerät %s auf %s", self._setting_key, self._thing_id, api_value)
         await self.coordinator.async_send_setting(self._thing_id, self._setting_key, api_value)
 
     @property
