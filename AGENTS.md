@@ -77,7 +77,8 @@ von `integration_type: hub` und den optionalen Manifest-Kategorien.
   einen Entwicklungszweig nutzen. Nur mit explizitem Release-Auftrag und
   grünen Vorabtests veröffentlichen.
 - Neuer Ablauf: Auf `dev/**` vorprüfen. Für ein Release die Manifestversion
-  im Release-Push erhöhen. Letzte Commit-Nachricht exakt `release: vX.Y.ZbN`
+  im Release-Push erhöhen. Letzte Commit-Nachricht exakt `release: vX.Y.Z-beta.N`
+  (N positiv ohne führende Nullen, alte `bN`-Tags nur zum Vergleich lesen)
   für `beta` oder `release: vX.Y.Z` für `main`. Erst nach erfolgreichen
   Prüfungen desselben Commits darf [publish.yml](.github/workflows/publish.yml)
   veröffentlichen. Bei einem abgebrochenen Upload vorhandene Tags und Assets

@@ -8,8 +8,13 @@ from pathlib import Path
 
 MANIFEST = "custom_components/neoom/manifest.json"
 VERSION = re.compile(
-    r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:b([1-9]\d*))?", re.ASCII
+    r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.([1-9]\d*))?", re.ASCII
 )
+
+
+def historical_version(version):
+    """Compare old bN tags in the same sequence without allowing new bN releases."""
+    return re.sub(r"^([0-9]+\.[0-9]+\.[0-9]+)b([1-9][0-9]*)$", r"\1-beta.\2", version)
 
 
 def version_key(version):
@@ -27,10 +32,10 @@ def validate(branch, message, version, previous, tags):
     tag = f"v{version}"
     if message.strip() != f"release: {tag}":
         raise ValueError("Missing explicit release request")
-    if key <= version_key(previous):
+    if key <= version_key(historical_version(previous)):
         raise ValueError("Manifest version must increase")
     for existing in tags:
-        number = existing.removeprefix("v")
+        number = historical_version(existing.removeprefix("v"))
         if VERSION.fullmatch(number) and version_key(number) >= key:
             raise ValueError("Tag already exists or version is outdated")
     return tag
@@ -75,6 +80,14 @@ def publish():
         f"sha={sha}",
     )
     flags = ["--prerelease", "--latest=false"] if branch == "beta" else []
+    if tag == "v1.1.12-beta.5":
+        flags.extend([
+            "--notes",
+            "Wechsel von b4 oder älteren b-Betas: v1.1.12-beta.5 einmalig im Marketplace "
+            "explizit auswählen und installieren. Danach Home Assistant neu starten. "
+            "Nur das Versionsformat ändert sich gegenüber b4. "
+            "Für die Rückkehr v1.1.12b4 manuell auswählen.",
+        ])
     run(
         "gh",
         "release",

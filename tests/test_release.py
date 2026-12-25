@@ -1,14 +1,20 @@
 """Check the release gates offline, including tag races. No GitHub writes."""
 
 import json
+from itertools import pairwise
 from pathlib import Path
 from subprocess import CalledProcessError
 from unittest.mock import patch
 
 import pytest
 import yaml
+from awesomeversion import AwesomeVersion
+from homeassistant.const import __version__
 
 from scripts import release
+
+if __version__ == "2026.12.3":
+    from homeassistant.components.marketplace.utils.version import is_newer_version
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 
@@ -46,15 +52,20 @@ def test_release_requires_all_checks(name, branch):
 @pytest.mark.parametrize(
     ("branch", "version", "previous", "tags", "message"),
     [
-        ("beta", "1.1.12b2", "1.1.12b1", [], "docs: update instructions"),
-        ("beta", "1.1.12b2", "1.1.12b1", [], "release: v1.1.12b3"),
-        ("beta", "1.1.12b2", "1.1.12b2", [], None),
-        ("beta", "1.1.12b2", "1.1.12b1", ["v1.1.12b2"], None),
-        ("beta", "1.1.12b2", "1.1.12b1", ["v1.1.12b10"], None),
-        ("beta", "1.1.12b2", "1.1.12b1", ["v1.1.12"], None),
-        ("main", "1.1.12b2", "1.1.11", [], None),
+        ("beta", "1.1.12-beta.5", "1.1.12b4", [], "docs: update instructions"),
+        ("beta", "1.1.12-beta.5", "1.1.12b4", [], "release: v1.1.12-beta.6"),
+        ("beta", "1.1.12-beta.5", "1.1.12-beta.5", [], None),
+        ("beta", "1.1.12-beta.5", "1.1.12b4", ["v1.1.12-beta.5"], None),
+        ("beta", "1.1.12-beta.5", "1.1.12b4", ["v1.1.12b10"], None),
+        ("beta", "1.1.12-beta.5", "1.1.12b4", ["v1.1.12"], None),
+        ("main", "1.1.12-beta.5", "1.1.11", [], None),
         ("beta", "1.1.12", "1.1.11", [], None),
-        ("dev", "1.1.12b2", "1.1.11", [], None),
+        ("dev", "1.1.12-beta.5", "1.1.11", [], None),
+        ("beta", "1.1.12b5", "1.1.12b4", [], None),
+        ("beta", "1.1.12-beta.05", "1.1.12b4", [], None),
+        ("beta", "1.1.12-beta.4", "1.1.12b4", [], None),
+        ("beta", "1.1.12-beta.5", "1.1.12b4", ["v1.1.12b5"], None),
+        ("beta", "1.1.12-beta.6", "1.1.12-beta.5", ["v1.1.12-beta.10"], None),
         ("main", "1.1.12-rc1", "1.1.11", [], None),
     ],
 )
@@ -66,7 +77,7 @@ def test_reject_invalid_release(branch, version, previous, tags, message):
 
 
 @pytest.mark.parametrize(
-    ("branch", "version"), [("beta", "1.1.12b2"), ("main", "1.1.12")]
+    ("branch", "version"), [("beta", "1.1.12-beta.5"), ("main", "1.1.12")]
 )
 def test_publish_create_only(tmp_path, monkeypatch, branch, version):
     monkeypatch.chdir(tmp_path)
@@ -90,7 +101,7 @@ def test_publish_create_only(tmp_path, monkeypatch, branch, version):
         "REPOSITORY": "test/example",
     }.items():
         monkeypatch.setenv("GITHUB_" + key, value)
-    reads = [sha, '{"version":"1.1.11"}', "v1.1.12b1", sha]
+    reads = [sha, '{"version":"1.1.12b4"}', "v1.1.12b4", sha]
     with patch.object(release, "run", side_effect=[*reads, "", ""]) as run:
         release.publish()
         tag, create = [c.args for c in run.call_args_list[-2:]]
@@ -98,6 +109,7 @@ def test_publish_create_only(tmp_path, monkeypatch, branch, version):
         assert f"sha={sha}" in tag and f"ref=refs/tags/v{version}" in tag
         assert create[:4] == ("gh", "release", "create", f"v{version}")
         assert "--verify-tag" in create and "--clobber" not in create
+        assert ("--notes" in create) == (branch == "beta")
         assert ("--prerelease" in create) == (branch == "beta")
     with patch.object(
         release, "run", side_effect=[*reads, CalledProcessError(1, "gh")]
@@ -105,3 +117,19 @@ def test_publish_create_only(tmp_path, monkeypatch, branch, version):
         with pytest.raises(CalledProcessError):
             release.publish()
         assert run.call_count == 5
+
+
+@pytest.mark.parametrize("prefix", ["", "v"])
+def test_marketplace_order(prefix):
+    """Check manifest and tag forms, including numeric double-digit betas."""
+    versions = ["1.1.12-beta.5", "1.1.12-beta.6", "1.1.12-beta.10", "1.1.12"]
+    for old, new in pairwise(versions):
+        branch = "main" if new == "1.1.12" else "beta"
+        assert release.validate(branch, f"release: v{new}", new, old, [f"v{old}"]) == f"v{new}"
+        assert AwesomeVersion(prefix + new) > AwesomeVersion(prefix + old)
+        if __version__ == "2026.12.3":
+            assert is_newer_version(prefix + new, prefix + old) is True
+            assert is_newer_version(prefix + old, prefix + new) is False
+    if __version__ == "2026.12.3":
+        # The format change requires a one-time manual installation.
+        assert is_newer_version(prefix + versions[0], prefix + "1.1.12b4") is False

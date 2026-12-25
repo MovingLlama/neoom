@@ -35,7 +35,7 @@ All features listed below are fully included in the stable main version (branch 
 ### 🧪 Releases & Beta Testing
 
 * **Stable Releases:** Tagged releases following semantic versioning (e.g., `1.0.0`, `1.0.4`).
-* **Beta Pre-Releases:** Used to pre-test new features and bug fixes (e.g., `1.0.5-beta.1`). They are published as GitHub pre-releases and are only offered if you turn on the **Pre-release** switch (see [Installing a beta version](#en-beta)).
+* **Beta Pre-Releases:** Used to pre-test new features and bug fixes (e.g., `1.1.12-beta.5`). They are published as GitHub pre-releases and are only offered if you turn on the **Pre-release** switch (see [Installing a beta version](#en-beta)).
 
 ---
 
@@ -83,7 +83,9 @@ Since Home Assistant **2026.11**, community integrations are installed via the b
 #### B. Installing a beta version
 1. Go to **Settings -> Devices & services -> Marketplace** and open the entities of the **neoom AI** repository.
 2. The **Pre-release** switch is disabled by default: enable the entity first, then turn the switch on.
-3. Pre-releases (e.g. `1.0.5-beta.1`) are now offered as updates as long as they are newer than the latest stable release. Turn the switch off to return to stable releases with the next stable version.
+3. Pre-releases (e.g. `1.1.12-beta.5`) are now offered as updates as long as they are newer than the latest stable release. Turn the switch off to return to stable releases with the next stable version.
+
+**Switching from b4 or earlier b releases:** Select and install `v1.1.12-beta.5` explicitly once in Marketplace, then restart Home Assistant. The automatic update may not appear across formats.
 4. A specific version can also be installed via the three-dot menu of the repository page in the Marketplace -> **Install another version**.
 
 #### C. Updates
@@ -210,7 +212,7 @@ Alle hier aufgelisteten Funktionen sind vollständig in der stabilen Hauptversio
 ### 🧪 Releases & Beta-Tests
 
 * **Stabile Releases:** Offizielle Versionen nach Semantic Versioning (z. B. `1.0.0`, `1.0.4`).
-* **Beta Pre-Releases:** Vorabversionen zum Testen neuer Funktionen und Bugfixes (z. B. `1.0.5-beta.1`). Sie erscheinen auf GitHub als Pre-Release und werden nur angeboten, wenn der Schalter **Pre-release** aktiviert ist (siehe [Beta-Version installieren](#de-beta)).
+* **Beta Pre-Releases:** Vorabversionen zum Testen neuer Funktionen und Bugfixes (z. B. `1.1.12-beta.5`). Sie erscheinen auf GitHub als Pre-Release und werden nur angeboten, wenn der Schalter **Pre-release** aktiviert ist (siehe [Beta-Version installieren](#de-beta)).
 
 ---
 
@@ -258,7 +260,9 @@ Seit Home Assistant **2026.11** werden Community-Integrationen über den eingeba
 #### B. Beta-Version installieren
 1. Gehen Sie zu **Einstellungen -> Geräte & Dienste -> Marketplace** und öffnen Sie die Entitäten des Repositorys **neoom AI**.
 2. Der Schalter **Pre-release** ist standardmäßig deaktiviert: Aktivieren Sie zuerst die Entität und schalten Sie den Schalter dann ein.
-3. Ab jetzt werden Vorabversionen (z. B. `1.0.5-beta.1`) als Update angeboten, solange sie neuer sind als das letzte stabile Release. Schalten Sie den Schalter wieder aus, um mit der nächsten stabilen Version zu den stabilen Releases zurückzukehren.
+3. Ab jetzt werden Vorabversionen (z. B. `1.1.12-beta.5`) als Update angeboten, solange sie neuer sind als das letzte stabile Release. Schalten Sie den Schalter wieder aus, um mit der nächsten stabilen Version zu den stabilen Releases zurückzukehren.
+
+**Umstieg von b4 oder älteren b-Versionen:** Einmalig `v1.1.12-beta.5` im Marketplace explizit auswählen und installieren. Anschließend Home Assistant neu starten. Beim Formatwechsel kann die automatische Update-Anzeige ausbleiben.
 4. Eine bestimmte Version lässt sich auch über das Drei-Punkte-Menü der Repository-Seite im Marketplace -> **Install another version** (Andere Version installieren) installieren.
 
 #### C. Updates

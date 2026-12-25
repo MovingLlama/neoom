@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.12-beta.5
+
+- Von b4 oder älteren b-Betas einmalig im Marketplace explizit auf `v1.1.12-beta.5` wechseln und Home Assistant neu starten. Für die Rückkehr `v1.1.12b4` manuell wählen und erneut starten.
+- Der Marketplace kann aufeinanderfolgende SemVer-Betas numerisch vergleichen. Stable bleibt ohne Suffix. Gegenüber b4 ändert sich keine Integrationsfunktion.
+
 ## 1.1.11
 
 ### Geändert
