@@ -25,7 +25,7 @@ All features listed below are fully included in the stable main version (branch 
 * **Smart Naming:** Automatically detects the "Friendly Names" (e.g., "PV South", "Heat Pump") of your devices from the neoom configuration, ensuring they are perfectly named in Home Assistant.
 * **Dynamic Hardware Detection:** Automatically discovers inverters, batteries, charging stations, heat pumps, and meters without manual configuration.
 * **Local Control:** Support for setting charging limits or operating modes (e.g. 1-phase/3-phase charging) directly via Home Assistant entities (sliders and dropdowns).
-* **Ingest Data (Generic Devices):** Have meters that do not come from neoom? With the `neoom.ingest_state` service, you can send meter or sensor data from Home Assistant directly to the BEAAM Gateway (for devices configured as "Generic").
+* **Ingest Data (Generic Devices):** Have meters that do not come from neoom? With the `neoom.ingest_state` service, you can send meter or sensor data from Home Assistant directly to the BEAAM Gateway (for devices configured as "Generic"). With multiple configured gateways, all must be loaded and exactly one must know the Thing ID. Otherwise the service rejects the call without writing.
 * **Tariff Information:** Integrates current electricity prices and feed-in tariffs from the neoom AI Cloud.
 * **Easy Setup:** Convenient location (Site) selection via a dropdown menu during initial setup.
 * **Fully Integrated:** All sensors are pre-configured with the correct Home Assistant device classes and state classes so they work seamlessly with the native Energy Dashboard.
@@ -200,7 +200,7 @@ Alle hier aufgelisteten Funktionen sind vollständig in der stabilen Hauptversio
 * **Intelligente Namensgebung:** Erkennt automatisch die "Friendly Names" (z. B. "PV Süd", "Wärmepumpe") deiner Geräte aus der neoom Konfiguration, sodass sie in Home Assistant perfekt benannt sind.
 * **Dynamische Hardware-Erkennung:** Findet automatisch Wechselrichter, Batteriespeicher, Ladestationen, Wärmepumpen und Zähler, ohne dass du diese manuell konfigurieren musst.
 * **Lokale Steuerung:** Unterstützung zum Setzen von Ladeleistungsgrenzen oder Betriebsmodi (z. B. 1-Phasig/3-Phasig Laden) direkt über Home Assistant-Entitäten (Slider und Dropdowns).
-* **Daten einspeisen (Generic Devices):** Du hast Zähler, die nicht von neoom stammen? Mit dem Dienst `neoom.ingest_state` kannst du Zählerdaten oder Sensorwerte aus Home Assistant direkt an das BEAAM Gateway schicken (für als "Generic" konfigurierte Geräte).
+* **Daten einspeisen (Generic Devices):** Du hast Zähler, die nicht von neoom stammen? Mit dem Dienst `neoom.ingest_state` kannst du Zählerdaten oder Sensorwerte aus Home Assistant direkt an das BEAAM Gateway schicken (für als "Generic" konfigurierte Geräte). Bei mehreren konfigurierten Gateways müssen alle geladen sein und genau eines muss die Thing-ID kennen. Sonst lehnt der Dienst den Aufruf ohne Schreibzugriff ab.
 * **Tarif-Informationen:** Integriert aktuelle Strompreise und Einspeisevergütungen aus der neoom AI Cloud.
 * **Einfache Einrichtung:** Bequeme Auswahl deines Standorts (Site) über ein Dropdown-Menü bei der Ersteinrichtung.
 * **Voll integriert:** Alle Sensoren sind mit den korrekten Home Assistant "Device Classes" und "State Classes" vorkonfiguriert, sodass sie nahtlos im nativen Energie-Dashboard (Energy Dashboard) verwendet werden können.

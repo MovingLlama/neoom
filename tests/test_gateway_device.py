@@ -1,7 +1,10 @@
 """Tests für das BEAAM Gateway-Gerät (eine Instanz pro Site) und seine Migration."""
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -92,14 +95,15 @@ async def test_migration_keeps_single_gateway_device(hass: HomeAssistant, aiocli
         identifiers={LEGACY_ID, (DOMAIN, f"beaam_{SITE_ID}")},
         name="BEAAM Gateway",
     )
-    registry.async_update_device(legacy.id, area_id="technikraum")
+    area = ar.async_get(hass).async_create("Technikraum")
+    registry.async_update_device(legacy.id, area_id=area.id)
 
     assert await async_setup_component(hass, DOMAIN, {})
     await hass.async_block_till_done()
 
     migrated = registry.async_get(legacy.id)
     assert migrated.identifiers == {(DOMAIN, f"beaam_{SITE_ID}")}
-    assert migrated.area_id == "technikraum"
+    assert migrated.area_id == area.id
     assert _thing_parent(hass, GENERIC_ID, entry.entry_id).id == legacy.id
 
 
@@ -197,3 +201,51 @@ async def test_flow_rejects_same_beaam_twice(hass: HomeAssistant, aioclient_mock
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+@pytest.mark.parametrize(
+    ("thing_id", "scenario", "target"),
+    [
+        (GENERIC_ID, "unique", BEAAM_IP),
+        ("meter-2", "unique", BEAAM_IP_2),
+        ("unknown", "single", BEAAM_IP),
+        ("unknown", "multiple", None),
+        (GENERIC_ID, "duplicate", None),
+        ("meter-2", "unloaded", None),
+        (GENERIC_ID, "unloaded", None),
+    ],
+)
+async def test_ingest_routing(hass, aioclient_mock, thing_id, scenario, target):
+    """Resolve ownership before any write, including while another site reloads."""
+    _mock_two_sites(aioclient_mock)
+    MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID, data=ENTRY_DATA).add_to_hass(hass)
+    second = MockConfigEntry(domain=DOMAIN, version=2, unique_id=SITE_ID_2, data=ENTRY_DATA_2)
+    if scenario != "single":
+        second.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+    if scenario == "duplicate":
+        second.runtime_data.local.beaam_config["things"][thing_id] = {}
+    if scenario == "unloaded":
+        assert await hass.config_entries.async_unload(second.entry_id)
+
+    path = f"/api/v1/things/{thing_id}/states"
+    for ip in (BEAAM_IP, BEAAM_IP_2):
+        aioclient_mock.post(f"http://{ip}{path}", json={})
+    start = len(aioclient_mock.mock_calls)
+    call = hass.services.async_call(
+        DOMAIN, "ingest_state", {"thing_id": thing_id, "key": "POWER", "value": "42"}, blocking=True
+    )
+    if target:
+        await call
+    else:
+        with pytest.raises(ServiceValidationError):
+            await call
+    writes = [c for c in aioclient_mock.mock_calls[start:] if c[0] != "GET"]
+    if target:
+        assert len(writes) == 1
+        assert str(writes[0][1]) == f"http://{target}{path}"
+        if scenario == "unique":
+            assert writes[0][2] == [{"key": "POWER", "value": 42}]
+    else:
+        assert not writes

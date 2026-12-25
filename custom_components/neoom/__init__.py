@@ -157,42 +157,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: NeoomConfigEntry) -> boo
         key = call.data.get("key")
         value = call.data.get("value")
 
-        # Sende den Wert an das zuständige BEAAM Gateway
-        # Nicht async_loaded_entries: das gibt es erst ab HA 2025.1 (hacs.json erlaubt 2024.12)
-        loaded_entries: list[NeoomConfigEntry] = [
-            loaded
-            for loaded in hass.config_entries.async_entries(DOMAIN)
-            if loaded.state is ConfigEntryState.LOADED
+        # Erst alle Sites prüfen. Ein entladener Eintrag kann dieselbe Thing-ID
+        # besitzen und darf den Einzel-Gateway-Fallback nicht aktivieren.
+        entries: list[NeoomConfigEntry] = hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        if any(entry.state is not ConfigEntryState.LOADED for entry in entries):
+            raise ServiceValidationError("Nicht alle BEAAM Gateways sind geladen.")
+
+        targets = [
+            entry.runtime_data.local
+            for entry in entries
+            if len(entries) == 1 or thing_id in (entry.runtime_data.local.beaam_config or {}).get("things", {})
         ]
-        sent = False
-        for loaded_entry in loaded_entries:
-            loc_coord = loaded_entry.runtime_data.local
-            # Prüfe, ob das Thing diesem Gateway bekannt ist, oder sende wenn nur 1 Gateway existiert
-            known_things = (loc_coord.beaam_config or {}).get("things", {})
-            if thing_id not in known_things and len(loaded_entries) != 1:
-                continue
-
-            # Den Wert im Typ des Datenpunkts senden (aus der Oberfläche kommt er als Text)
-            thing = known_things.get(thing_id)
-            datapoints = thing.get("dataPoints", {}) if isinstance(thing, dict) else {}
-            data_type = next(
-                (dp.get("dataType") for dp in datapoints.values() if isinstance(dp, dict) and dp.get("key") == key),
-                None,
-            )
-            try:
-                api_value = coerce_ingest_value(data_type, value)
-            except ValueError:
-                raise ServiceValidationError(
-                    f"Wert für {key} passt nicht zum Datentyp {data_type}"
-                ) from None
-
-            await loc_coord.async_ingest_state(thing_id, key, api_value)
-            sent = True
-
-        if not sent:
+        if not targets:
             raise ServiceValidationError(
                 f"Thing '{thing_id}' wurde in keinem konfigurierten BEAAM Gateway gefunden."
             )
+        if len(targets) > 1:
+            raise ServiceValidationError(f"Thing '{thing_id}' ist mehreren BEAAM Gateways zugeordnet.")
+
+        loc_coord = targets[0]
+        known_things = (loc_coord.beaam_config or {}).get("things", {})
+        # Den Wert im Typ des Datenpunkts senden (aus der Oberfläche kommt er als Text)
+        thing = known_things.get(thing_id)
+        datapoints = thing.get("dataPoints", {}) if isinstance(thing, dict) else {}
+        data_type = next(
+            (dp.get("dataType") for dp in datapoints.values() if isinstance(dp, dict) and dp.get("key") == key),
+            None,
+        )
+        try:
+            api_value = coerce_ingest_value(data_type, value)
+        except ValueError:
+            raise ServiceValidationError(
+                f"Wert für {key} passt nicht zum Datentyp {data_type}"
+            ) from None
+
+        await loc_coord.async_ingest_state(thing_id, key, api_value)
 
     if not hass.services.has_service(DOMAIN, "ingest_state"):
         hass.services.async_register(
