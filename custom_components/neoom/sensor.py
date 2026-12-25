@@ -241,25 +241,48 @@ async def async_setup_entry(
     cloud_coordinator = entry.runtime_data.cloud
     local_coordinator = entry.runtime_data.local
 
-    # --- CLOUD SENSOREN ---
-    # Diese Sensoren stehen fest, da wir wissen, welche Daten die Cloud zurückgibt.
-    # Optionale Sensoren gibt es nur, wenn die Cloud das Feld für diese Site liefert.
-    cloud_data = cloud_coordinator.data or {}
     entity_registry = er.async_get(hass)
-    entities: list[SensorEntity] = []
-    for spec in CLOUD_SENSORS:
-        section = cloud_data.get(spec.data_path)
-        if spec.optional and not (isinstance(section, dict) and spec.key in section):
-            # Eine früher angelegte Entität ohne Daten wieder entfernen
-            stale_id = entity_registry.async_get_entity_id("sensor", DOMAIN, f"{cloud_coordinator.site_id}_{spec.key}")
-            if stale_id:
-                entity_registry.async_remove(stale_id)
-            continue
-        entities.append(NeoomCloudSensor(cloud_coordinator, spec))
-    # Alle übrigen Cloud-Felder als standardmäßig deaktivierte Sensoren
-    entities.extend(NeoomCloudSensor(cloud_coordinator, spec) for spec in generic_cloud_specs(cloud_data))
+    # Feste Sensoren übernehmen die Verfügbarkeit des Cloud-Coordinators.
+    async_add_entities([NeoomCloudSensor(cloud_coordinator, spec) for spec in CLOUD_SENSORS if not spec.optional])
 
-    async_add_entities(entities)
+    # Erst nach dem ersten erfolgreichen Abruf ist bekannt, welche Felder
+    # vorhanden sind. Ein Ausfall darf keine Registry-Einträge löschen.
+    @callback
+    def _add_cloud_fields() -> None:
+        cloud_data = cloud_coordinator.data
+        entities: list[SensorEntity] = []
+        for spec in CLOUD_SENSORS:
+            if not spec.optional:
+                continue
+            section = cloud_data.get(spec.data_path)
+            if isinstance(section, dict) and spec.key in section:
+                entities.append(NeoomCloudSensor(cloud_coordinator, spec))
+            else:
+                stale_id = entity_registry.async_get_entity_id("sensor", DOMAIN, f"{cloud_coordinator.site_id}_{spec.key}")
+                if stale_id:
+                    entity_registry.async_remove(stale_id)
+        entities.extend(NeoomCloudSensor(cloud_coordinator, spec) for spec in generic_cloud_specs(cloud_data))
+        if entities:
+            async_add_entities(entities)
+
+    if cloud_coordinator.last_update_success:
+        _add_cloud_fields()
+    else:
+        @callback
+        def _on_cloud_update() -> None:
+            if cloud_coordinator.last_update_success:
+                _stop_waiting()
+                _add_cloud_fields()
+
+        @callback
+        def _stop_waiting() -> None:
+            nonlocal unsubscribe
+            if unsubscribe is not None:
+                unsubscribe()
+                unsubscribe = None
+
+        unsubscribe = cloud_coordinator.async_add_listener(_on_cloud_update)
+        entry.async_on_unload(_stop_waiting)
 
     # --- LOKALE SENSOREN (Dynamisch) ---
     # Da das BEAAM Gateway je nach Standort unterschiedliche Geräte

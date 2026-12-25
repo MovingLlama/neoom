@@ -11,7 +11,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -29,6 +29,7 @@ from .const import (
     LOGGER,
 )
 from .coordinator import (
+    CloudUnavailable,
     NeoomCloudCoordinator,
     NeoomConfigEntry,
     NeoomData,
@@ -102,10 +103,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: NeoomConfigEntry) -> boo
         scan_interval=scan_interval_local,
     )
 
-    # Initiale Datenabfrage (Refresh) für beide Coordinators anstoßen
-    # Wir rufen async_config_entry_first_refresh auf, um sicherzustellen,
-    # dass beim Start von Home Assistant erste Daten vorhanden sind.
-    await cloud_coordinator.async_config_entry_first_refresh()
+    # Nur vorübergehende Cloud-Fehler tolerieren. Der Coordinator bleibt
+    # unavailable und versucht es über sein reguläres Polling erneut.
+    try:
+        await cloud_coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        if not isinstance(cloud_coordinator.last_exception, CloudUnavailable):
+            raise
+        LOGGER.warning("Cloud vorübergehend nicht erreichbar. Versuche lokalen BEAAM-Betrieb.")
 
     # Kein eigenes try/except: async_config_entry_first_refresh wirft bei Abruffehlern bereits
     # ConfigEntryNotReady (HA wiederholt die Einrichtung) und lässt ConfigEntryAuthFailed durch,

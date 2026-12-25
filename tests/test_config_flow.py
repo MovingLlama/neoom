@@ -205,3 +205,38 @@ async def test_failed_setup_does_not_echo_secrets(hass: HomeAssistant, caplog) -
     _assert_no_secret_defaults(result)
     for key in (CONF_BEAAM_KEY, CONF_CLOUD_TOKEN):
         assert data[key] not in caplog.text
+
+
+async def test_first_setup_requires_cloud(hass: HomeAssistant, aioclient_mock) -> None:
+    """Der Offline-Start eines gespeicherten Eintrags ersetzt keine Site-Auswahl."""
+    assert await async_setup_component(hass, DOMAIN, {})
+    aioclient_mock.get(f"{CLOUD_API_URL}/sites", status=503)
+    mock_apis(aioclient_mock, make_beaam_config())
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": "user"})
+    result = await flow.async_configure(
+        result["flow_id"], {key: value for key, value in ENTRY_DATA.items() if key != CONF_SITE_ID}
+    )
+    assert result["errors"]["base"] == "cannot_connect"
+    assert not hass.config_entries.async_entries(DOMAIN)
+    _assert_no_secret_defaults(result)
+
+
+async def test_options_reject_unverified_cloud_token(hass: HomeAssistant, aioclient_mock) -> None:
+    entry = await _loaded_entry(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{CLOUD_API_URL}/sites/{SITE_ID}", status=503)
+    options = hass.config_entries.options
+    result = await options.async_init(entry.entry_id)
+    result = await options.async_configure(
+        result["flow_id"],
+        {
+            CONF_BEAAM_IP: BEAAM_IP,
+            CONF_CLOUD_TOKEN: "unverified-test-token",
+            CONF_SCAN_INTERVAL_LOCAL: 30,
+            CONF_SCAN_INTERVAL_CLOUD: 600,
+        },
+    )
+    assert result["errors"]["base"] == "cannot_connect"
+    assert entry.data[CONF_CLOUD_TOKEN] == ENTRY_DATA[CONF_CLOUD_TOKEN]
+    _assert_no_secret_defaults(result)

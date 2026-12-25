@@ -60,6 +60,10 @@ def _describe_send_error(what: str, key: str, err: Exception) -> str:
     return f"{what} {key} konnte nicht an das BEAAM Gateway gesendet werden: {type(err).__name__}"
 
 
+class CloudUnavailable(UpdateFailed):
+    """Vorübergehender Cloud-Ausfall, bei dem der lokale Betrieb möglich bleibt."""
+
+
 class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Koordinator für den Abruf von Daten aus der neoom AI Cloud."""
 
@@ -131,6 +135,10 @@ class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     resp.raise_for_status()
                     flow_data: dict[str, Any] = await resp.json()
 
+            # Eine fehlerhafte Antwort darf die Erkennung optionaler Felder nicht auslösen.
+            if not isinstance(site_data, dict) or not isinstance(flow_data, dict):
+                raise UpdateFailed("Ungültiges Datenformat der neoom AI Cloud.")
+
             # Wir bündeln beide API-Antworten in einem einzigen Dictionary,
             # das dann unseren Entitäten über `coordinator.data` zur Verfügung steht.
             return {
@@ -138,15 +146,16 @@ class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "flow": flow_data
             }
 
-        except ConfigEntryAuthFailed:
-            raise
-        except aiohttp.ClientError as err:
-            # Fängt alle Fehler ab, die während der HTTP-Kommunikation auftreten
-            # (z.B. Verbindungsabbrüche, DNS-Probleme).
-            raise UpdateFailed(f"Fehler bei der Kommunikation mit der neoom AI API: {type(err).__name__}") from None
-        except TimeoutError:
-            # Fängt Überschreitungen des asyncio.timeout ab
-            raise UpdateFailed("Timeout bei der Verbindung zur neoom AI API.") from None
+        except aiohttp.ClientResponseError as err:
+            if err.status in (408, 429) or 500 <= err.status < 600:
+                raise CloudUnavailable(f"Cloud vorübergehend nicht verfügbar (HTTP {err.status}).") from None
+            raise UpdateFailed(f"Cloud-Anfrage fehlgeschlagen (HTTP {err.status}).") from None
+        except (aiohttp.ClientSSLError, aiohttp.ServerFingerprintMismatch):
+            raise UpdateFailed("TLS-Prüfung der Cloud-Verbindung fehlgeschlagen.") from None
+        except (TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientPayloadError) as err:
+            raise CloudUnavailable(f"Cloud nicht erreichbar: {type(err).__name__}") from None
+        except (aiohttp.ClientError, ValueError) as err:
+            raise UpdateFailed(f"Ungültige Cloud-Antwort: {type(err).__name__}") from None
 
 
 class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
