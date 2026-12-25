@@ -139,11 +139,12 @@ async def test_local_required(hass, aioclient_mock, offline):
     assert not hass.config_entries.flow.async_progress()
 
 
+@pytest.mark.parametrize("status", [401, 403])
 @pytest.mark.parametrize("url", [SITE, FLOW, LOCAL])
-async def test_auth_not_treated_as_outage(hass, aioclient_mock, url):
+async def test_auth_not_treated_as_outage(hass, aioclient_mock, url, status):
     if url == LOCAL:
         aioclient_mock.get(SITE, status=503)
-    aioclient_mock.get(url, status=401)
+    aioclient_mock.get(url, status=status)
     entry = await _load(hass, aioclient_mock)
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert [
@@ -161,7 +162,7 @@ async def test_unload_before_recovery(hass, aioclient_mock):
     assert not aioclient_mock.mock_calls
 
 
-@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize("status", [400, 404])
 async def test_non_transient_response_does_not_enable_fallback(
     hass, aioclient_mock, status
 ):
@@ -171,11 +172,12 @@ async def test_non_transient_response_does_not_enable_fallback(
     assert not hass.services.has_service(DOMAIN, "ingest_state")
 
 
-async def test_auth_failure_during_recovery_starts_reauth(hass, aioclient_mock):
+@pytest.mark.parametrize("status", [401, 403])
+async def test_auth_failure_during_recovery_starts_reauth(hass, aioclient_mock, status):
     aioclient_mock.get(SITE, status=503)
     entry = await _load(hass, aioclient_mock)
     aioclient_mock.clear_requests()
-    aioclient_mock.get(SITE, status=401)
+    aioclient_mock.get(SITE, status=status)
     mock_apis(aioclient_mock, make_beaam_config())
     await _poll(hass, entry.runtime_data.cloud)
     assert [

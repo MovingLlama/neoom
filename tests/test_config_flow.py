@@ -207,17 +207,18 @@ async def test_failed_setup_does_not_echo_secrets(hass: HomeAssistant, caplog) -
         assert data[key] not in caplog.text
 
 
-async def test_first_setup_requires_cloud(hass: HomeAssistant, aioclient_mock) -> None:
+@pytest.mark.parametrize(("status", "error"), [(503, "cannot_connect"), (401, "invalid_auth"), (403, "invalid_auth")])
+async def test_first_setup_requires_cloud(hass: HomeAssistant, aioclient_mock, status, error) -> None:
     """Der Offline-Start eines gespeicherten Eintrags ersetzt keine Site-Auswahl."""
     assert await async_setup_component(hass, DOMAIN, {})
-    aioclient_mock.get(f"{CLOUD_API_URL}/sites", status=503)
+    aioclient_mock.get(f"{CLOUD_API_URL}/sites", status=status)
     mock_apis(aioclient_mock, make_beaam_config())
     flow = hass.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": "user"})
     result = await flow.async_configure(
         result["flow_id"], {key: value for key, value in ENTRY_DATA.items() if key != CONF_SITE_ID}
     )
-    assert result["errors"]["base"] == "cannot_connect"
+    assert result["errors"]["base"] == error
     assert not hass.config_entries.async_entries(DOMAIN)
     _assert_no_secret_defaults(result)
 

@@ -41,9 +41,17 @@ from .helpers import (
     virtual_sg_ready_dp_id,
 )
 
+# Reserve time for site/state (5 s) and processing within the 20 s poll.
+DETAIL_BUDGET = 14
+MAX_DETAIL_REQUESTS = 8
+
 
 class ThingFetchError(Exception):
     """Das Gateway hat die Abfrage eines Things nicht mit HTTP 200 beantwortet."""
+
+
+class DetailAccessDenied(ThingFetchError):
+    """An individual endpoint can deny access even with a working gateway key."""
 
 
 def _safe_error(err: BaseException) -> str:
@@ -107,7 +115,7 @@ class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         Raises:
             UpdateFailed: Wenn beim Abruf der Daten ein Netzwerkfehler aufgetreten ist.
-            ConfigEntryAuthFailed: Wenn das Token ungültig ist (Status 401).
+            ConfigEntryAuthFailed: Wenn das Token ungültig ist (Status 401/403).
         """
         try:
             # Setze ein asynchrones Timeout von 10 Sekunden für alle Cloud-Anfragen,
@@ -118,10 +126,10 @@ class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # 1. Allgemeine Site-Informationen abrufen (enthält u.a. Tarife, Adressen, etc.)
                 url_site = f"{CLOUD_API_URL}/sites/{self.site_id}"
                 async with self.session.get(url_site, headers=headers) as resp:
-                    if resp.status == 401:
+                    if resp.status in (401, 403):
                         # Ein 401-Fehler deutet auf ein ungültiges Token hin.
                         # Wir werfen ConfigEntryAuthFailed, damit HA den Benutzer zur erneuten Anmeldung auffordert.
-                        raise ConfigEntryAuthFailed("neoom AI Cloud Token ist ungültig oder abgelaufen.")
+                        raise ConfigEntryAuthFailed("Zugriff auf die neoom AI Cloud wurde abgewiesen.")
 
                     # Bei anderen HTTP-Fehlern (4xx, 5xx) wirft raise_for_status eine Exception.
                     resp.raise_for_status()
@@ -130,8 +138,8 @@ class NeoomCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # 2. Den letzten Energiefluss abrufen (aktuelle Übersichtswerte wie Gesamtverbrauch etc.)
                 url_flow = f"{CLOUD_API_URL}/sites/{self.site_id}/energy-flow/latest"
                 async with self.session.get(url_flow, headers=headers) as resp:
-                    if resp.status == 401:
-                        raise ConfigEntryAuthFailed("neoom AI Cloud Token ist ungültig oder abgelaufen.")
+                    if resp.status in (401, 403):
+                        raise ConfigEntryAuthFailed("Zugriff auf die neoom AI Cloud wurde abgewiesen.")
                     resp.raise_for_status()
                     flow_data: dict[str, Any] = await resp.json()
 
@@ -185,6 +193,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # Häufigeres Update-Intervall für echtzeitnahe Energiedaten.
             update_interval=timedelta(seconds=scan_interval),
         )
+        self._detail_slots = asyncio.Semaphore(MAX_DETAIL_REQUESTS)
         self.ip = ip
         self.key = key
         # Geräte-Kennung des Gateways; alle Things hängen über gateway_link daran
@@ -269,7 +278,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Längeres Timeout für den Konfigurationsabruf
         async with asyncio.timeout(10):
             async with self.session.get(url, headers=headers) as resp:
-                if resp.status == 401:
+                if resp.status in (401, 403):
                     raise ConfigEntryAuthFailed("Lokaler BEAAM API Key ist ungültig oder abgewiesen.")
 
                 resp.raise_for_status()
@@ -309,6 +318,8 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # Things ohne Einstellungen sind kein Fehler
                     self._things_without_settings.add(thing_id)
                     return {"settings": []}
+                if resp.status in (401, 403):
+                    raise DetailAccessDenied(f"HTTP {resp.status}")
                 if resp.status != 200:
                     raise ThingFetchError(f"HTTP {resp.status}")
                 return await resp.json()
@@ -330,6 +341,8 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         url = f"http://{self.ip}/api/v1/externalPlantControls/{epc_id}/states"
         async with asyncio.timeout(5):
             async with self.session.get(url, headers=headers, params={"livenessUpdate": "false"}) as resp:
+                if resp.status in (401, 403):
+                    raise DetailAccessDenied(f"HTTP {resp.status}")
                 if resp.status != 200:
                     raise ThingFetchError(f"HTTP {resp.status}")
                 return await resp.json()
@@ -371,12 +384,14 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Auch leere Zustandslisten sind gültig. Konfiguration und Einstellungen
                 # allein sagen dagegen nichts über die Verfügbarkeit der Messdaten aus.
                 state_request_ok = False
+                access_denied = False
                 # 1. Globalen Site-Status abrufen
                 url_site = f"http://{self.ip}/api/v1/site/state"
                 try:
                     async with asyncio.timeout(5), self.session.get(url_site, headers=headers) as resp:
                         if resp.status == 401:
                             raise ConfigEntryAuthFailed("Lokaler BEAAM API Key ist ungültig.")
+                        access_denied = resp.status == 403
                         resp.raise_for_status()
                         site_data: dict[str, Any] = await resp.json()
 
@@ -411,18 +426,27 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             if fetch_settings
                             else []
                         )
-                        coros_states = [self._fetch_thing_state(tid, headers) for tid in thing_ids]
-                        coros_settings = [self._fetch_thing_settings(tid, headers) for tid in settings_ids]
-                        coros_epcs = [self._fetch_epc_state(eid, headers) for eid in epc_ids]
+                        # Bound the wait for a slot as well as the request. Each HTTP
+                        # timeout starts after admission. Keep completed siblings on timeout.
+                        deadline = asyncio.get_running_loop().time() + DETAIL_BUDGET
 
-                        # States, Settings und External Plant Controls in einer Runde parallel abfragen,
-                        # dann wieder aufteilen
+                        async def bounded(fetch, device_id):
+                            async with asyncio.timeout_at(deadline), self._detail_slots:
+                                return await fetch(device_id, headers)
+
                         results = await asyncio.gather(
-                            *coros_states, *coros_settings, *coros_epcs, return_exceptions=True
+                            *(bounded(self._fetch_thing_state, tid) for tid in thing_ids),
+                            *(bounded(self._fetch_epc_state, eid) for eid in epc_ids),
+                            *(bounded(self._fetch_thing_settings, tid) for tid in settings_ids),
+                            return_exceptions=True,
                         )
+                        state_count = len(thing_ids) + len(epc_ids)
                         results_states = results[: len(thing_ids)]
-                        results_settings = results[len(thing_ids) : len(thing_ids) + len(settings_ids)]
-                        results_epcs = results[len(thing_ids) + len(settings_ids) :]
+                        results_epcs = results[len(thing_ids) : state_count]
+                        results_settings = results[state_count:]
+                        # A scoped denial (especially settings) must not disable healthy devices.
+                        if state_count and all(isinstance(r, DetailAccessDenied) for r in results[:state_count]):
+                            access_denied = True
 
                         if fetch_settings:
                             self._settings_errors = {
@@ -477,6 +501,8 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._settings_refresh_due = time.monotonic() + SETTINGS_REFRESH_INTERVAL
 
                 if not state_request_ok:
+                    if access_denied:
+                        raise ConfigEntryAuthFailed("BEAAM hat den Zugriff auf die Zustandsdaten abgewiesen.")
                     raise UpdateFailed("Kein Zustandsabruf am BEAAM Gateway erfolgreich.")
 
                 return {

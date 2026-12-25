@@ -326,3 +326,119 @@ async def test_private_payloads_and_transport_errors(hass: HomeAssistant, aiocli
         await local.async_refresh()
         await entry.runtime_data.cloud.async_refresh()
     assert secret not in caplog.text
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("path", [f"things/{INVERTER_ID}/states", f"things/{INVERTER_ID}/settings", "externalPlantControls/epc/states"])
+async def test_scoped_access_denial_preserves_meter(hass, aioclient_mock, path, status):
+    _, local = await _setup(hass, aioclient_mock)
+    local.beaam_config["externalPlantControls"] = {"epc": {}}
+    local._settings_refresh_due = 0
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"http://{BEAAM_IP}/api/v1/{path}", status=status)
+    mock_apis(aioclient_mock, local.beaam_config)
+    await local.async_refresh()
+    assert local.last_update_success
+    assert local.data["states"][f"{GENERIC_ID}_POWER"]["value"] == 100
+    assert ("epc" if path.startswith("external") else INVERTER_ID) in local._unreachable_things
+    assert not hass.config_entries.flow.async_progress()
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_gateway_denies_all_state_reads(hass, aioclient_mock, status):
+    _, local = await _setup(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    base = f"http://{BEAAM_IP}/api/v1"
+    aioclient_mock.get(f"{base}/site/state", status=503)
+    for tid in local.beaam_config["things"]:
+        aioclient_mock.get(f"{base}/things/{tid}/states", status=status)
+    await local.async_refresh()
+    await hass.async_block_till_done()
+    assert not local.last_update_success
+    assert [f["context"]["source"] for f in hass.config_entries.flow.async_progress()] == ["reauth"]
+
+
+async def test_large_gateway_limits_all_detail_reads(hass, aioclient_mock):
+    _, local = await _setup(hass, aioclient_mock)
+    local.beaam_config["things"] = {str(i): {} for i in range(40)}
+    local.beaam_config["externalPlantControls"] = {"epc": {}}
+    local._settings_refresh_due = 0
+    active = peak = 0
+
+    async def fetch(tid, _headers):
+        nonlocal active, peak
+        active += 1
+        peak = max(active, peak)
+        try:
+            await asyncio.sleep(0)
+            return {"states": [{"key": "POWER", "value": tid}], "settings": []}
+        finally:
+            active -= 1
+
+    with (
+        patch.object(local, "_fetch_thing_state", side_effect=fetch),
+        patch.object(local, "_fetch_thing_settings", side_effect=fetch),
+        patch.object(local, "_fetch_epc_state", side_effect=fetch),
+    ):
+        await local.async_refresh()
+    assert 1 < peak <= 8
+    assert active == 0
+    assert len(local.data["settings"]) == 40
+    assert local.data["states"]["epc_POWER"]["value"] == "epc"
+    assert local.data["states"]["39_POWER"]["value"] == "39"
+
+
+async def test_slow_details_keep_completed_states(hass, aioclient_mock):
+    _, local = await _setup(hass, aioclient_mock)
+    original = local._fetch_thing_state
+    cancelled = asyncio.Event()
+    timeout = asyncio.timeout
+
+    async def slow(tid, headers):
+        if tid == INVERTER_ID:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+        return await original(tid, headers)
+
+    # Shorten the outer guard too, so a regression cannot hang the test.
+    with (
+        patch.object(local, "_fetch_thing_state", side_effect=slow),
+        patch("asyncio.timeout", side_effect=lambda delay: timeout(0.5 if delay == 20 else delay)),
+        patch("custom_components.neoom.coordinator.DETAIL_BUDGET", 0.1),
+    ):
+        await local.async_refresh()
+    assert cancelled.is_set()
+    assert local.last_update_success
+    assert local.data["states"][f"{GENERIC_ID}_POWER"]["value"] == 100
+    assert f"{INVERTER_ID}_POWER" not in local.data["states"]
+    await local.async_refresh()
+    assert local.data["states"][f"{INVERTER_ID}_POWER"]["value"] == 100
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_site_access_denial(hass, aioclient_mock, status):
+    """A forbidden site summary alone does not invalidate readable meters."""
+    _, local = await _setup(hass, aioclient_mock)
+    _override(aioclient_mock, f"http://{BEAAM_IP}/api/v1/site/state", status)
+    await local.async_refresh()
+    await hass.async_block_till_done()
+    flows = [f["context"]["source"] for f in hass.config_entries.flow.async_progress()]
+    if status == 401:
+        assert flows == ["reauth"]
+        assert not local.last_update_success
+    else:
+        assert not flows
+        assert local.last_update_success
+        assert local.data["states"][f"{GENERIC_ID}_POWER"]["value"] == 100
+
+
+@pytest.mark.parametrize("failure", [{"status": 401}, {"status": 403}, {"exc": TimeoutError}])
+async def test_command_never_retried(hass, aioclient_mock, failure):
+    _, local = await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{THING_URL}/commands", **failure)
+    with patch.object(local.session, "post", wraps=local.session.post) as post:
+        with pytest.raises(HomeAssistantError):
+            await local.async_send_command(INVERTER_ID, "MODE", "FORCE_1_PHASE")
+        post.assert_called_once()

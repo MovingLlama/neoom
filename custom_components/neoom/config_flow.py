@@ -94,7 +94,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 async with asyncio.timeout(10):
                     async with session.get(url_cloud, headers=headers_cloud) as resp:
-                        if resp.status == 401:
+                        if resp.status in (401, 403):
                             errors["base"] = "invalid_auth"
                         else:
                             resp.raise_for_status()
@@ -129,7 +129,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 try:
                     async with asyncio.timeout(10):
                         async with session.get(url_beaam, headers=headers_beaam) as resp:
-                            if resp.status == 401:
+                            if resp.status in (401, 403):
                                 errors["base"] = "invalid_auth"
                             else:
                                 resp.raise_for_status()
@@ -222,7 +222,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 url_site = f"{CLOUD_API_URL}/sites/{site_id}" if site_id else f"{CLOUD_API_URL}/sites"
                 async with asyncio.timeout(10):
                     async with session.get(url_site, headers={"Authorization": f"Bearer {token}"}) as resp:
-                        if resp.status == 401:
+                        if resp.status in (401, 403):
                             errors["base"] = "invalid_auth"
                         else:
                             resp.raise_for_status()
@@ -237,7 +237,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     url_beaam = f"http://{ip}/api/v1/site/configuration"
                     async with asyncio.timeout(10):
                         async with session.get(url_beaam, headers={"Authorization": f"Bearer {key}"}) as resp:
-                            if resp.status == 401:
+                            if resp.status in (401, 403):
                                 errors["base"] = "invalid_auth"
                             else:
                                 resp.raise_for_status()
@@ -291,7 +291,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 url_site = f"{CLOUD_API_URL}/sites/{site_id}" if site_id else f"{CLOUD_API_URL}/sites"
                 async with asyncio.timeout(10):
                     async with session.get(url_site, headers={"Authorization": f"Bearer {token}"}) as resp:
-                        if resp.status == 401:
+                        if resp.status in (401, 403):
                             errors["base"] = "invalid_auth"
                         else:
                             resp.raise_for_status()
@@ -305,7 +305,7 @@ class NeoomConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     url_beaam = f"http://{ip}/api/v1/site/configuration"
                     async with asyncio.timeout(10):
                         async with session.get(url_beaam, headers={"Authorization": f"Bearer {key}"}) as resp:
-                            if resp.status == 401:
+                            if resp.status in (401, 403):
                                 errors["base"] = "invalid_auth"
                             else:
                                 resp.raise_for_status()
@@ -373,7 +373,7 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
                     url_site = f"{CLOUD_API_URL}/sites/{site_id}" if site_id else f"{CLOUD_API_URL}/sites"
                     async with asyncio.timeout(10):
                         async with session.get(url_site, headers={"Authorization": f"Bearer {token}"}) as resp:
-                            if resp.status == 401:
+                            if resp.status in (401, 403):
                                 errors["base"] = "invalid_auth"
                             else:
                                 resp.raise_for_status()
@@ -388,7 +388,7 @@ class NeoomOptionsFlowHandler(config_entries.OptionsFlow):
                     url_beaam = f"http://{check_ip}/api/v1/site/configuration"
                     async with asyncio.timeout(10):
                         async with session.get(url_beaam, headers={"Authorization": f"Bearer {check_key}"}) as resp:
-                            if resp.status == 401:
+                            if resp.status in (401, 403):
                                 errors["base"] = "invalid_auth"
                             else:
                                 resp.raise_for_status()

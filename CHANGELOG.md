@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.12-beta.6
+
+- Nach dem Update Home Assistant neu starten. Bei abgewiesenem Cloud- oder Gateway-Zugriff die Berechtigungen prüfen und bei Aufforderung neu anmelden. Einzelne gesperrte Geräte blockieren erreichbare Zähler nicht.
+- Pro Gateway laufen höchstens acht Detailabfragen gleichzeitig. Nach 14 Sekunden bleiben abgeschlossene Messwerte verfügbar. Bei sehr vielen langsamen Geräten können später eingereihte Abfragen ausfallen. Schreibbefehle werden nicht automatisch wiederholt.
+
 ## 1.1.12-beta.5
 
 - Von b4 oder älteren b-Betas einmalig im Marketplace explizit auf `v1.1.12-beta.5` wechseln und Home Assistant neu starten. Für die Rückkehr `v1.1.12b4` manuell wählen und erneut starten.
