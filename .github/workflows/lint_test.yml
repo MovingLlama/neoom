@@ -33,8 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.13 testet eine ältere Home Assistant Version (vor via_device_id),
-        # 3.14 die aktuelle Version.
+        # Getestete Core-Versionen siehe TESTING.md und constraints_test.txt.
         python-version: ["3.13", "3.14"]
     steps:
       - name: Checkout code
@@ -45,7 +44,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: requirements_test.txt
+          cache-dependency-path: |
+            requirements_test.txt
+            constraints_test.txt
 
       - name: Install test dependencies
         run: pip install -r requirements_test.txt

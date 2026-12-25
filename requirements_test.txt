@@ -1,1 +1,2 @@
+-c constraints_test.txt
 pytest-homeassistant-custom-component

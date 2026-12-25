@@ -1,16 +1,19 @@
 """Tests für Reauth, Reconfigure und Optionen-Fluss."""
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.neoom.const import (
+    CLOUD_API_URL,
     CONF_BEAAM_IP,
     CONF_BEAAM_KEY,
     CONF_CLOUD_TOKEN,
     CONF_SCAN_INTERVAL_CLOUD,
     CONF_SCAN_INTERVAL_LOCAL,
+    CONF_SITE_ID,
     DOMAIN,
 )
 
@@ -133,3 +136,24 @@ def test_secrets_use_password_fields() -> None:
                 assert isinstance(value, ast.Name) and value.id == "SECRET_SELECTOR", key.args[0].id
     # Einrichtung, Reauth, Neukonfiguration und Optionen, je Token und Key
     assert secret_fields == 8
+
+
+async def test_user_flow_loads_and_unloads_entry(hass: HomeAssistant, aioclient_mock) -> None:
+    """Durchläuft die Ersteinrichtung über den HA-Dialog einschließlich Standortwahl."""
+    mock_apis(aioclient_mock, make_beaam_config())
+    aioclient_mock.get(f"{CLOUD_API_URL}/sites", json=[{"id": SITE_ID, "name": "Test"}])
+    assert await async_setup_component(hass, DOMAIN, {})
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["step_id"] == "user"
+    result = await flow.async_configure(
+        result["flow_id"], {key: value for key, value in ENTRY_DATA.items() if key != CONF_SITE_ID}
+    )
+    assert result["step_id"] == "site_selection"
+    result = await flow.async_configure(result["flow_id"], {CONF_SITE_ID: SITE_ID})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    entry = result["result"]
+    assert entry.unique_id == SITE_ID
+    assert entry.state is ConfigEntryState.LOADED
+    assert await hass.config_entries.async_unload(entry.entry_id)
