@@ -69,8 +69,8 @@ von `integration_type: hub` und den optionalen Manifest-Kategorien.
 - Bei Codeänderungen und vor Releases [TESTING.md](TESTING.md) für beide
   Python-Versionen ausführen und `ruff check custom_components tests scripts` prüfen.
   Betroffene Nutzerpfade testen, insbesondere Einrichtung, Updates, Ausfall
-  und Wiederverbindung. Die deklarierte Mindestversion 2024.12.0 liegt
-  außerhalb der aktuellen Testmatrix. Kompatibilität separat belegen.
+  und Wiederverbindung. Beide zusätzlichen HA-Versionen einschließlich
+  der deklarierten Mindestversion 2024.12.0 vollständig testen.
 - Vor jedem Push die [Beta-](.github/workflows/beta_release.yml) und
   [Stable-Workflows](.github/workflows/stable_release.yml) im Zielzweig prüfen. Bis zur Übernahme der
   neuen Workflows kann dort jeder Push veröffentlichen. Für Dokumentation

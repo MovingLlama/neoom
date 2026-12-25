@@ -30,8 +30,28 @@ Die Ergebnisse von `python -m pip freeze` beider Umgebungen zusammenführen,
 abweichende Pins durch Python-Versionsmarker trennen und beide Installationen
 sowie die Tests erneut in leeren Umgebungen prüfen.
 
-HA 2026.12.3 liegt außerhalb dieser Matrix. Das Framework 0.13.375 bindet
-Core 2026.10.4 und importiert die in 2026.12.3 fehlende Logger-Funktion
-`_clear_logger_overwrites`. Ein separater Smoke-Test mit Core 2026.12.3
-und simulierten HTTP-Sessions deckt nur die Einrichtung ab. Die in hacs.json
-angegebene Mindestversion 2024.12.0 wird von der Matrix ebenfalls nicht geprüft.
+## Zusätzliche Pflichtläufe vor dem Release
+
+Mit uv 0.13.9 im PATH und dem passenden CPython als `python` jeweils aus
+dem Projektstamm ausführen. Das Skript legt ein frisches temporäres venv an
+und führt dieselbe Suite mit gesperrten Netzwerksockets aus.
+
+| Python | HA Core | Testframework | Befehl |
+| --- | --- | --- | --- |
+| 3.13 | 2024.12.0 (Minimum) | 0.13.190 | `bash scripts/test_compat.sh 2024.12.0` |
+| 3.14 | 2026.12.3 | 0.13.375 | `bash scripts/test_compat.sh 2026.12.3` |
+
+Die Dateien `constraints_<HA-Version>.txt` enthalten jeweils den vollständigen
+Paketstand (uv pip freeze auf Linux). Für das Minimum bleiben habluetooth
+3.6.0 und pycares 4.5.0 fixiert, um Fehler beim Fixture-Abbau zu vermeiden.
+
+Nur für 2026.12.3 überschreibt uv zwei Pins des Testframeworks, Core
+2026.10.4 und SQLAlchemy 2.0.54. Core 2026.12.3 benötigt SQLAlchemy 2.1.9.
+`uv pip check` meldet deshalb zwei erwartete Konflikte mit dem Testframework.
+Das pytest-Plugin `scripts.ha_2026_12` macht die verschobene Logger-Funktion
+unter dem bisherigen Importpfad verfügbar. Weder die Integration noch die
+HA-Installation werden dadurch geändert. Sobald ein passendes Framework
+vorliegt, Overrides und Importbrücke entfernen und die Pins neu erstellen.
+
+Bei erreichbarer Cloud ohne lokales Gateway bleibt der Eintrag im
+Einrichtungs-Retry. Der Test dafür beschreibt keinen Cloud-only-Modus.

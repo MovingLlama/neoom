@@ -31,6 +31,10 @@ def test_release_requires_all_checks(name, branch):
     checks = workflow("lint_test")["jobs"]
     assert {"lint", "test", "marketplace", "hassfest"} <= checks.keys()
     assert checks["test"]["strategy"]["matrix"]["python-version"] == ["3.13", "3.14"]
+    assert checks["compatibility"]["strategy"]["matrix"]["include"] == [
+        {"python": "3.13", "ha": "2024.12.0"},
+        {"python": "3.14", "ha": "2026.12.3"},
+    ]
     for job in checks.values():
         assert "continue-on-error" not in job and "if" not in job
     assert set(workflow("publish")["on"]) == {"workflow_call"}
