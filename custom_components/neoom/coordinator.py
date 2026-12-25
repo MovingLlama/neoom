@@ -363,16 +363,20 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         try:
             async with asyncio.timeout(20):
+                # Auch leere Zustandslisten sind gültig. Konfiguration und Einstellungen
+                # allein sagen dagegen nichts über die Verfügbarkeit der Messdaten aus.
+                state_request_ok = False
                 # 1. Globalen Site-Status abrufen
                 url_site = f"http://{self.ip}/api/v1/site/state"
                 try:
-                    async with self.session.get(url_site, headers=headers) as resp:
+                    async with asyncio.timeout(5), self.session.get(url_site, headers=headers) as resp:
                         if resp.status == 401:
                             raise ConfigEntryAuthFailed("Lokaler BEAAM API Key ist ungültig.")
                         resp.raise_for_status()
                         site_data: dict[str, Any] = await resp.json()
 
-                        if isinstance(site_data, dict) and "energyFlow" in site_data:
+                        state_request_ok = isinstance(site_data, dict)
+                        if state_request_ok and "energyFlow" in site_data:
                             energy_flow = site_data.get("energyFlow")
                             if isinstance(energy_flow, dict) and "states" in energy_flow:
                                 states_list = energy_flow.get("states")
@@ -441,6 +445,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             if isinstance(res, dict) and "states" in res:
                                 states_list = res.get("states")
                                 if isinstance(states_list, list):
+                                    state_request_ok = True
                                     for item in states_list:
                                         if isinstance(item, dict):
                                             dp_id = item.get("dataPointId")
@@ -450,7 +455,7 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                             if key is not None:
                                                 state_map[f"{thing_id}_{key}"] = item
 
-                        if fetch_settings:
+                        if fetch_settings and state_request_ok:
                             settings_map: dict[str, dict[str, Any]] = {
                                 thing_id: {} for thing_id in thing_ids if thing_id in self._things_without_settings
                             }
@@ -465,6 +470,9 @@ class NeoomLocalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                         }
                             self._settings = settings_map
                             self._settings_refresh_due = time.monotonic() + SETTINGS_REFRESH_INTERVAL
+
+                if not state_request_ok:
+                    raise UpdateFailed("Kein Zustandsabruf am BEAAM Gateway erfolgreich.")
 
                 return {
                     "config": self.beaam_config,

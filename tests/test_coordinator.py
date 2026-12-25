@@ -7,8 +7,12 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from aiohttp import ClientConnectionError
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -26,6 +30,7 @@ from custom_components.neoom.coordinator import NeoomLocalCoordinator
 from .conftest import (
     BEAAM_IP,
     ENTRY_DATA,
+    GENERIC_ID,
     INVERTER_ID,
     SITE_ID,
     make_beaam_config,
@@ -266,3 +271,40 @@ async def test_setting_error_does_not_flap_between_settings_rounds(
     assert len(warnings) == 1
     assert "settings: HTTP 500" in warnings[0].getMessage()
     assert not [r for r in caplog.records if "wieder erreichbar" in r.getMessage()]
+
+
+async def test_gateway_outage_and_scheduled_recovery(hass: HomeAssistant, aioclient_mock) -> None:
+    """Ein kompletter Ausfall setzt HA auf unavailable, der nächste Poll stellt den Wert wieder her."""
+    _, local = await _setup(hass, aioclient_mock)
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{INVERTER_ID}_dp-inv-power")
+    assert entity_id and float(hass.states.get(entity_id).state) == 100
+    previous = local.data
+    local._settings_refresh_due = 0
+    with patch.object(local.session, "get", side_effect=ClientConnectionError("offline")):
+        await local.async_refresh()
+    assert not local.last_update_success
+    assert isinstance(local.last_exception, UpdateFailed)
+    assert local.data is previous
+    assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+
+    aioclient_mock.clear_requests()
+    mock_apis(aioclient_mock, make_beaam_config(), thing_states={INVERTER_ID: [{"key": "POWER", "value": 321}]})
+    async_fire_time_changed(hass, dt_util.utcnow() + local.update_interval + timedelta(seconds=1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert local.last_update_success
+    assert float(hass.states.get(entity_id).state) == 321
+
+
+async def test_partial_outage_updates_reachable_meter(hass: HomeAssistant, aioclient_mock) -> None:
+    """Auch ohne Site-Status und Wechselrichter bleibt der Fremdzähler aktuell."""
+    _, local = await _setup(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"http://{BEAAM_IP}/api/v1/site/state", status=503)
+    aioclient_mock.get(f"{THING_URL}/states", status=503)
+    mock_apis(aioclient_mock, make_beaam_config(), thing_states={GENERIC_ID: [{"key": "POWER", "value": 456}]})
+    await local.async_refresh()
+    assert local.last_update_success
+    assert INVERTER_ID in local._unreachable_things
+    assert f"{INVERTER_ID}_POWER" not in local.data["states"]
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{GENERIC_ID}_dp-gen-power")
+    assert entity_id and float(hass.states.get(entity_id).state) == 456
