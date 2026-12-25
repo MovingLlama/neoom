@@ -1,12 +1,10 @@
 name: HACS Validation
 
 on:
-  push:
-    branches:
-      - main
-      - beta
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   hacs_validation:
@@ -18,5 +16,8 @@ jobs:
 
       - name: HACS Validation
         uses: hacs/action@main
+        env:
+          REPOSITORY_REF: ${{ github.sha }}
         with:
+          comment: "false"
           category: integration

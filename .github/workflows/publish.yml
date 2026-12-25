@@ -1,0 +1,20 @@
+name: Publish checked commit
+on:
+  workflow_call:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Package tracked integration files
+        run: git archive --format=zip -o neoom.zip HEAD:custom_components/neoom
+      - name: Create new tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py

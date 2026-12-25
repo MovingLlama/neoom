@@ -67,15 +67,21 @@ von `integration_type: hub` und den optionalen Manifest-Kategorien.
   in Tests, Logs, Diagnosen oder Commits. Für Tests simulierte Antworten
   verwenden. Produktive Anlagen nur mit ausdrücklichem Auftrag ansprechen.
 - Bei Codeänderungen und vor Releases [TESTING.md](TESTING.md) für beide
-  Python-Versionen ausführen und `ruff check custom_components tests` prüfen.
+  Python-Versionen ausführen und `ruff check custom_components tests scripts` prüfen.
   Betroffene Nutzerpfade testen, insbesondere Einrichtung, Updates, Ausfall
   und Wiederverbindung. Die deklarierte Mindestversion 2024.12.0 liegt
   außerhalb der aktuellen Testmatrix. Kompatibilität separat belegen.
 - Vor jedem Push die [Beta-](.github/workflows/beta_release.yml) und
-  [Stable-Workflows](.github/workflows/stable_release.yml) prüfen. Jeder Push
-  auf `beta` bzw. `main` kann parallel zur CI veröffentlichen. Für reine
-  Dokumentation einen separaten Entwicklungszweig nutzen. Nur mit explizitem
-  Release-Auftrag und grünen Vorabtests auf einen Release-Zweig pushen.
+  [Stable-Workflows](.github/workflows/stable_release.yml) im Zielzweig prüfen. Bis zur Übernahme der
+  neuen Workflows kann dort jeder Push veröffentlichen. Für Dokumentation
+  einen Entwicklungszweig nutzen. Nur mit explizitem Release-Auftrag und
+  grünen Vorabtests veröffentlichen.
+- Neuer Ablauf: Auf `dev/**` vorprüfen. Für ein Release die Manifestversion
+  im Release-Push erhöhen. Letzte Commit-Nachricht exakt `release: vX.Y.ZbN`
+  für `beta` oder `release: vX.Y.Z` für `main`. Erst nach erfolgreichen
+  Prüfungen desselben Commits darf [publish.yml](.github/workflows/publish.yml)
+  veröffentlichen. Bei einem abgebrochenen Upload vorhandene Tags und Assets
+  stehen lassen, Ursache prüfen und eine neue Version freigeben.
 - Freien Tag `v<manifest.version>` und passenden Kanal prüfen. Danach Commit,
   Tag, Prerelease-Status, alle CI-Ergebnisse und Rückkehrversion verifizieren.
   `neoom.zip` entpackt mit dem Integrationsordner des Tags vergleichen.
