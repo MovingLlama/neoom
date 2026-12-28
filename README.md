@@ -85,7 +85,7 @@ Since Home Assistant **2026.11**, community integrations are installed via the b
 2. The **Pre-release** switch is disabled by default: enable the entity first, then turn the switch on.
 3. Pre-releases (e.g. `1.1.12-beta.5`) are now offered as updates as long as they are newer than the latest stable release. Turn the switch off to return to stable releases with the next stable version.
 
-**Switching from b4 or earlier b releases:** Select and install `v1.1.12-beta.5` explicitly once in Marketplace, then restart Home Assistant. The automatic update may not appear across formats.
+**Version selection:** Ignore offers for b4 when running beta.5 or beta.6. To move to stable, disable pre-releases and select `v1.1.12` explicitly if needed, especially from older b releases. Restart Home Assistant after installation.
 4. A specific version can also be installed via the three-dot menu of the repository page in the Marketplace -> **Install another version**.
 
 #### C. Updates
@@ -262,7 +262,7 @@ Seit Home Assistant **2026.11** werden Community-Integrationen über den eingeba
 2. Der Schalter **Pre-release** ist standardmäßig deaktiviert: Aktivieren Sie zuerst die Entität und schalten Sie den Schalter dann ein.
 3. Ab jetzt werden Vorabversionen (z. B. `1.1.12-beta.5`) als Update angeboten, solange sie neuer sind als das letzte stabile Release. Schalten Sie den Schalter wieder aus, um mit der nächsten stabilen Version zu den stabilen Releases zurückzukehren.
 
-**Umstieg von b4 oder älteren b-Versionen:** Einmalig `v1.1.12-beta.5` im Marketplace explizit auswählen und installieren. Anschließend Home Assistant neu starten. Beim Formatwechsel kann die automatische Update-Anzeige ausbleiben.
+**Versionsauswahl:** Auf beta.5 oder beta.6 Angebote für b4 ignorieren. Für Stable Vorabversionen deaktivieren und bei Bedarf `v1.1.12` explizit auswählen, insbesondere bei älteren b-Versionen. Nach der Installation Home Assistant neu starten.
 4. Eine bestimmte Version lässt sich auch über das Drei-Punkte-Menü der Repository-Seite im Marketplace -> **Install another version** (Andere Version installieren) installieren.
 
 #### C. Updates

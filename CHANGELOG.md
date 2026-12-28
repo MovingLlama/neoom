@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.12
+
+Nach dem Update Home Assistant neu starten. Bei installierter beta.5 oder beta.6 ein Angebot für b4 ignorieren. Für Stable die Vorabversionen deaktivieren und ausdrücklich v1.1.12 auswählen, falls das Update ausbleibt. Das betrifft besonders ältere b-Versionen.
+
+- Bestehende Installationen können bei vorübergehendem Cloud-Ausfall lokal starten. Cloud-Werte kehren nach Wiederverbindung zurück.
+- BEAAM-Ausfälle, Zugriffsfehler und langsame Geräte werden getrennt behandelt. Bis zu acht parallele Detailabfragen pro Gateway.
+- Bei mehreren Gateways erfordert neoom.ingest_state vollständig geladene Einträge und eine eindeutige Thing-ID.
+- Zugangsdaten werden in Formularen nicht vorbelegt. Diagnosen und Protokolle enthalten weniger private Daten.
+- Der Integrationscode entspricht beta.6. Rückkehr zur vorherigen stabilen Version über v1.1.11.
+
 ## 1.1.12-beta.6
 
 - Nach dem Update Home Assistant neu starten. Bei abgewiesenem Cloud- oder Gateway-Zugriff die Berechtigungen prüfen und bei Aufforderung neu anmelden. Einzelne gesperrte Geräte blockieren erreichbare Zähler nicht.
